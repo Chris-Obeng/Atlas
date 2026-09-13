@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "skills": {
+    "sqlmodel": {
+      "source": "fastapi/sqlmodel",
+      "sourceType": "github",
+      "skillPath": "sqlmodel/.agents/skills/sqlmodel/SKILL.md",
+      "computedHash": "48e9dad00599df4753c8f0ffee17882a22b5c600b36e8f26d7d5ddbd21a028fc"
+    }
+  }
+}

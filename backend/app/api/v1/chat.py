@@ -1,0 +1,204 @@
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import AsyncIterable
+from typing import Annotated, Any
+
+from fastapi import APIRouter, HTTPException, Path, status
+from fastapi.sse import EventSourceResponse, ServerSentEvent
+from langgraph.types import Command
+
+from app.api.dependencies import AgentDep, ExistingThreadDep
+from app.deepagent.agent import AgentContext
+from app.deepagent.agenttools.computer_use import ComputerUseTool
+from app.deepagent.e2b import pause_sandbox
+from app.schemas.chat import (
+    ChatRequest,
+    DoneData,
+    ErrorData,
+    InterruptData,
+    ResumeRequest,
+    TextDeltaData,
+    ThreadStateResponse,
+    ToolEndData,
+    ToolStartData,
+)
+
+router = APIRouter(prefix="/threads", tags=["chat"])
+
+logger = logging.getLogger(__name__)
+
+
+def _sse(event: str, data: Any) -> ServerSentEvent:
+    payload = data.model_dump(mode="json") if hasattr(data, "model_dump") else data
+    return ServerSentEvent(data=payload, event=event)
+
+
+def _build_config(thread_id: str) -> dict:
+    return {"configurable": {"thread_id": thread_id}}
+
+
+def _is_interrupted(agent: Any, config: dict) -> tuple[bool, str | None, dict | None]:
+    try:
+        state = agent.get_state(config)
+    except Exception:
+        return False, None, None
+    if not state.next:
+        return False, None, None
+    for task in state.tasks:
+        for interrupt in getattr(task, "interrupts", []):
+            value = getattr(interrupt, "value", {}) or {}
+            return True, value.get("tool_name"), value.get("tool_input")
+    return True, None, None
+
+
+async def _pause_sandbox_if_exists(thread_id: str) -> None:
+    """Pause the sandbox to save costs when agent execution ends."""
+    try:
+        sandbox_id = await ComputerUseTool(thread_id=thread_id)._load_sandbox_id()
+        if sandbox_id:
+            await asyncio.to_thread(pause_sandbox, sandbox_id)
+            logger.info("Paused sandbox for thread %s", thread_id)
+    except Exception as e:
+        logger.warning("Could not pause sandbox: %s", e)
+
+
+async def _stream_agent(
+    agent: Any,
+    input_data: Any,
+    config: dict,
+    thread_id: str,
+) -> AsyncIterable[ServerSentEvent]:
+    final_content = ""
+
+    try:
+        async for event in agent.astream_events(
+            input_data,
+            config=config,
+            context=AgentContext(thread_id=thread_id),
+            version="v2",
+        ):
+            kind = event.get("event", "")
+            data = event.get("data", {})
+
+            if kind == "on_chat_model_stream":
+                chunk = data.get("chunk")
+                token = ""
+                if chunk and hasattr(chunk, "content"):
+                    content = chunk.content
+                    if isinstance(content, str):
+                        token = content
+                    elif isinstance(content, list):
+                        for block in content:
+                            if isinstance(block, dict) and block.get("type") == "text":
+                                token += block.get("text", "")
+                            elif isinstance(block, str):
+                                token += block
+                if token:
+                    final_content += token
+                    yield _sse("text_delta", TextDeltaData(token=token))
+
+            elif kind == "on_tool_start":
+                tool_input = data.get("input") or {}
+                yield _sse(
+                    "tool_start",
+                    ToolStartData(
+                        tool_name=event.get("name", "unknown"),
+                        tool_input=tool_input
+                        if isinstance(tool_input, dict)
+                        else {"input": str(tool_input)},
+                        run_id=event.get("run_id", ""),
+                    ),
+                )
+
+            elif kind == "on_tool_end":
+                yield _sse(
+                    "tool_end",
+                    ToolEndData(
+                        tool_name=event.get("name", "unknown"),
+                        tool_output=data.get("output"),
+                        run_id=event.get("run_id", ""),
+                    ),
+                )
+
+    except Exception as e:
+        yield _sse("error", ErrorData(message=str(e)))
+        return
+    finally:
+        await _pause_sandbox_if_exists(thread_id)
+
+    is_interrupted, tool_name, tool_input = _is_interrupted(agent, config)
+    if is_interrupted:
+        yield _sse(
+            "interrupt",
+            InterruptData(
+                tool_name=tool_name or "unknown", tool_input=tool_input or {}
+            ),
+        )
+    else:
+        yield _sse("done", DoneData(content=final_content))
+
+
+@router.post(
+    "/{thread_id}/chat", response_class=EventSourceResponse, response_model=None
+)
+async def chat(
+    thread_id: Annotated[str, Path()],
+    body: ChatRequest,
+    _thread: ExistingThreadDep,
+    agent: AgentDep,
+) -> AsyncIterable[ServerSentEvent]:
+    """Stream agent response as SSE."""
+    async for event in _stream_agent(
+        agent,
+        {"messages": [{"role": "user", "content": body.message}]},
+        _build_config(thread_id),
+        thread_id,
+    ):
+        yield event
+
+
+@router.post(
+    "/{thread_id}/resume", response_class=EventSourceResponse, response_model=None
+)
+async def resume(
+    thread_id: Annotated[str, Path()],
+    body: ResumeRequest,
+    _thread: ExistingThreadDep,
+    agent: AgentDep,
+) -> AsyncIterable[ServerSentEvent]:
+    """Resume an interrupted agent run."""
+    config = _build_config(thread_id)
+    is_interrupted, _, _ = _is_interrupted(agent, config)
+    if not is_interrupted:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="Thread is not interrupted."
+        )
+    payload: dict[str, Any] = {"decision": body.decision}
+    if body.decision == "edit" and body.edited_input:
+        payload["edited_input"] = body.edited_input
+    async for event in _stream_agent(
+        agent,
+        Command(resume=payload),
+        config,
+        thread_id,
+    ):
+        yield event
+
+
+@router.get("/{thread_id}/state")
+def get_thread_state(
+    thread_id: Annotated[str, Path()],
+    _thread: ExistingThreadDep,
+    agent: AgentDep,
+) -> ThreadStateResponse:
+    """Check if a thread is currently interrupted."""
+    config = _build_config(thread_id)
+    is_interrupted, tool_name, tool_input = _is_interrupted(agent, config)
+    return ThreadStateResponse(
+        thread_id=thread_id,
+        is_interrupted=is_interrupted,
+        pending_tool=tool_name,
+        pending_input=tool_input,
+    )

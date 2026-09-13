@@ -1,0 +1,97 @@
+export type ThreadSummary = {
+  thread_id: string;
+  title: string;
+  created_at: string;
+  sandbox_id: string | null;
+};
+
+export type ThreadListResponse = {
+  threads: ThreadSummary[];
+  total: number;
+  limit: number;
+  offset: number;
+};
+
+export type SandboxStreamResponse = {
+  thread_id: string;
+  sandbox_id: string;
+  stream_url: string;
+};
+
+const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+
+type GetToken = () => Promise<string | null>;
+
+async function authorizedFetch(
+  path: string,
+  getToken: GetToken,
+  init: RequestInit = {},
+): Promise<Response> {
+  const token = await getToken();
+  if (!token) throw new Error("Sign in to continue.");
+
+  const response = await fetch(`${apiUrl}${path}`, {
+    ...init,
+    headers: {
+      ...init.headers,
+      Authorization: `Bearer ${token}`,
+    },
+  });
+
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    throw new Error(body?.detail ?? `Request failed (${response.status}).`);
+  }
+
+  return response;
+}
+
+export async function listThreads(getToken: GetToken) {
+  const response = await authorizedFetch("/v1/threads/", getToken);
+  return (await response.json()) as ThreadListResponse;
+}
+
+export async function getThread(getToken: GetToken, threadId: string) {
+  const response = await authorizedFetch(`/v1/threads/${threadId}`, getToken);
+  return (await response.json()) as ThreadSummary;
+}
+
+export async function createThread(getToken: GetToken, title = "New conversation") {
+  const response = await authorizedFetch("/v1/threads/", getToken, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ title }),
+  });
+  return (await response.json()) as ThreadSummary;
+}
+
+export async function deleteThread(getToken: GetToken, threadId: string) {
+  await authorizedFetch(`/v1/threads/${threadId}`, getToken, {
+    method: "DELETE",
+  });
+}
+
+export async function getSandboxStream(getToken: GetToken, threadId: string) {
+  const response = await authorizedFetch(
+    `/v1/threads/${threadId}/sandbox/stream_url`,
+    getToken,
+  );
+  return (await response.json()) as SandboxStreamResponse;
+}
+
+export async function sendMessage(
+  getToken: GetToken,
+  threadId: string,
+  message: string,
+  signal: AbortSignal,
+) {
+  return authorizedFetch(`/v1/threads/${threadId}/chat`, getToken, {
+    method: "POST",
+    headers: {
+      Accept: "text/event-stream",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ message }),
+    signal,
+  });
+}
