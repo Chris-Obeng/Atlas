@@ -20,3 +20,8 @@ __pycache__/
 dist/
 build/
 coverage/
+
+# agent skills
+.agents
+.claude
+.kiro

@@ -3,7 +3,7 @@ name = "backend"
 version = "0.1.0"
 description = "Atlas AI Agent — FastAPI backend powered by LangChain Deep Agents"
 readme = "README.md"
-requires-python = ">=3.14"
+requires-python = ">=3.13"
 dependencies = [
     "asyncpg>=0.31.0",
     "clerk-backend-api>=7.0.0",

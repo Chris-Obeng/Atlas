@@ -1,12 +1,51 @@
+# Render Blueprint — Atlas backend (FastAPI + LangGraph Deep Agents)
+# Spec: https://render.com/docs/blueprint-spec
 services:
   - type: web
     name: atlas-backend
-    env: python
+    runtime: python
     plan: free
+    # Render injects PORT at runtime — do not override it; the health check
+    # below hits that port.
+    healthCheckPath: /health
     buildCommand: "pip install -r requirements.txt"
     startCommand: "uvicorn backend.app.main:app --host 0.0.0.0 --port $PORT"
     envVars:
-      - key: PORT
-        value: 8000
-      - key: ENV
-        value: production
+      # Render's native Python tops out below 3.14 — pin a supported version.
+      - key: PYTHON_VERSION
+        value: "3.13"
+      - key: MODEL_NAME
+        value: "qwen/qwen3.8-27b"
+
+      # Secrets — `sync: false` marks them "fill in the Dashboard" so no
+      # credentials live in git.
+      - key: DATABASE_URL
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: TAVILY_API_KEY
+        sync: false
+      - key: E2B_API_KEY
+        sync: false
+      - key: CLERK_SECRET_KEY
+        sync: false
+      - key: CLERK_PUBLISHABLE_KEY
+        sync: false
+      # Comma-separated origins for the deployed frontend, e.g.
+      # "https://atlas-frontend.onrender.com". Optional (defaults to localhost).
+      - key: CORS_ORIGINS
+        sync: false
+
+# Optional: managed Postgres for the checkpointer/store + app tables instead of
+# an external DATABASE_URL. Uncomment, then set DATABASE_URL via fromDatabase:
+#   envVars:
+#     - key: DATABASE_URL
+#       fromDatabase:
+#         name: atlas-postgres
+#         property: connectionString
+# databases:
+#   - name: atlas-postgres
+#     databaseName: atlas
+#     user: atlas
+#     plan: free
+#     postgresMajorVersion: "16"
