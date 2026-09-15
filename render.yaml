@@ -37,6 +37,40 @@ services:
       - key: CORS_ORIGINS
         sync: false
 
+  # Frontend — Next.js (Clerk + assistant-ui). Needs a Node server for SSR,
+  # so this is a web service, not a static site. Root dir = frontend/.
+  - type: web
+    name: atlas-frontend
+    runtime: node
+    rootDir: frontend
+    plan: free
+    healthCheckPath: /
+    buildCommand: "pnpm install --frozen-lockfile && pnpm build"
+    startCommand: "pnpm start"
+    envVars:
+      # Point at the deployed backend URL, e.g. https://atlas-backend.onrender.com
+      - key: NEXT_PUBLIC_API_URL
+        sync: false
+      - key: NEXT_PUBLIC_CLERK_SIGN_IN_URL
+        value: "/sign-in"
+      - key: NEXT_PUBLIC_CLERK_SIGN_UP_URL
+        value: "/sign-up"
+      - key: NEXT_PUBLIC_CLERK_SIGN_IN_FALLBACK_REDIRECT_URL
+        value: "/"
+      - key: NEXT_PUBLIC_CLERK_SIGN_UP_FALLBACK_REDIRECT_URL
+        value: "/"
+
+      # Secrets — fill in the Dashboard. NEXT_PUBLIC_* values are inlined at
+      # build time, so set them before the first build.
+      - key: NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
+        sync: false
+      - key: CLERK_SECRET_KEY
+        sync: false
+      - key: CLERK_WEBHOOK_SIGNING_SECRET
+        sync: false
+      - key: INTERNAL_API_SECRET
+        sync: false
+
 # Optional: managed Postgres for the checkpointer/store + app tables instead of
 # an external DATABASE_URL. Uncomment, then set DATABASE_URL via fromDatabase:
 #   envVars:
