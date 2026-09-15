@@ -8,11 +8,14 @@ from typing import Annotated, Any
 from fastapi import APIRouter, HTTPException, Path, status
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from langgraph.types import Command
+from sqlmodel import Session, select
 
 from app.api.dependencies import AgentDep, ExistingThreadDep
+from app.core.database import SessionDep
 from app.deepagent.agent import AgentContext
 from app.deepagent.agenttools.computer_use import ComputerUseTool
 from app.deepagent.e2b import pause_sandbox
+from app.schemas.thread import ChatMessage, ChatMessagePublic
 from app.schemas.chat import (
     ChatRequest,
     DoneData,
@@ -69,6 +72,7 @@ async def _stream_agent(
     input_data: Any,
     config: dict,
     thread_id: str,
+    session: Session | None = None,
 ) -> AsyncIterable[ServerSentEvent]:
     final_content = ""
 
@@ -137,6 +141,11 @@ async def _stream_agent(
             ),
         )
     else:
+        if final_content and session is not None:
+            session.add(
+                ChatMessage(thread_id=thread_id, role="assistant", content=final_content)
+            )
+            session.commit()
         yield _sse("done", DoneData(content=final_content))
 
 
@@ -146,15 +155,19 @@ async def _stream_agent(
 async def chat(
     thread_id: Annotated[str, Path()],
     body: ChatRequest,
+    session: SessionDep,
     _thread: ExistingThreadDep,
     agent: AgentDep,
 ) -> AsyncIterable[ServerSentEvent]:
-    """Stream agent response as SSE."""
+    """Stream agent response and persist the user turn before execution."""
+    session.add(ChatMessage(thread_id=thread_id, role="user", content=body.message))
+    session.commit()
     async for event in _stream_agent(
         agent,
         {"messages": [{"role": "user", "content": body.message}]},
         _build_config(thread_id),
         thread_id,
+        session,
     ):
         yield event
 
@@ -165,6 +178,7 @@ async def chat(
 async def resume(
     thread_id: Annotated[str, Path()],
     body: ResumeRequest,
+    session: SessionDep,
     _thread: ExistingThreadDep,
     agent: AgentDep,
 ) -> AsyncIterable[ServerSentEvent]:
@@ -183,8 +197,24 @@ async def resume(
         Command(resume=payload),
         config,
         thread_id,
+        session,
     ):
         yield event
+
+
+@router.get("/{thread_id}/messages")
+def list_messages(
+    thread_id: Annotated[str, Path()],
+    session: SessionDep,
+    _thread: ExistingThreadDep,
+) -> list[ChatMessagePublic]:
+    """Return the authenticated thread history in chronological order."""
+    messages = session.exec(
+        select(ChatMessage)
+        .where(ChatMessage.thread_id == thread_id)
+        .order_by(ChatMessage.created_at, ChatMessage.message_id)
+    ).all()
+    return [ChatMessagePublic.model_validate(message) for message in messages]
 
 
 @router.get("/{thread_id}/state")

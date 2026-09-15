@@ -5,11 +5,12 @@ import {
   useLocalRuntime,
   useRemoteThreadListRuntime,
 } from "@assistant-ui/react";
-import { useAuth, UserButton } from "@clerk/nextjs";
+import { useAuth } from "@clerk/nextjs";
+import dynamic from "next/dynamic";
+import { useParams, useRouter } from "next/navigation";
 import { MonitorUp, PanelLeftClose, PanelLeftOpen, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import { Thread } from "@/components/thread.aui";
 import { ThreadList } from "@/components/thread-list.aui";
 import {
   Dialog,
@@ -23,12 +24,22 @@ import { getSandboxStream } from "@/lib/api";
 import { createThreadListAdapter } from "@/lib/thread-list-adapter";
 import { cn } from "@/lib/utils";
 
+// Clerk's UserButton renders different markup on server and client, so it
+// is mounted client-only to avoid a hydration mismatch.
+const UserButton = dynamic(
+  () => import("@clerk/nextjs").then((m) => m.UserButton),
+  { ssr: false },
+);
+
 const POLL_ATTEMPTS = 20;
 const POLL_DELAY_MS = 750;
 
-export function AtlasApp() {
+export function AtlasApp({ children }: { children?: React.ReactNode }) {
   const { getToken } = useAuth();
-  const [activeThreadId, setActiveThreadId] = useState<string>();
+  const params = useParams<{ threadId?: string }>();
+  const routeThreadId =
+    typeof params.threadId === "string" ? params.threadId : undefined;
+  const router = useRouter();
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [desktopOpen, setDesktopOpen] = useState(false);
   const [streamUrl, setStreamUrl] = useState<string>();
@@ -92,9 +103,9 @@ export function AtlasApp() {
 
   const onRunSettled = useCallback(
     (threadId: string) => {
-      if (!desktopOpen || streamUrl || threadId !== activeThreadId) stopPolling();
+      if (!desktopOpen || streamUrl || threadId !== routeThreadId) stopPolling();
     },
-    [activeThreadId, desktopOpen, stopPolling, streamUrl],
+    [desktopOpen, routeThreadId, stopPolling, streamUrl],
   );
 
   const modelAdapter = useMemo(
@@ -117,14 +128,15 @@ export function AtlasApp() {
       stopPolling();
       setDesktopOpen(false);
       setStreamUrl(undefined);
-      setActiveThreadId(threadId);
+      router.push(threadId ? `/chat/${threadId}` : "/");
     },
-    [stopPolling],
+    [stopPolling, router],
   );
 
   const runtime = useRemoteThreadListRuntime({
     adapter: threadListAdapter,
     runtimeHook: useRuntime,
+    threadId: routeThreadId,
     onThreadIdChange: handleThreadIdChange,
   });
 
@@ -133,13 +145,13 @@ export function AtlasApp() {
   }, [pollController]);
 
   const openDesktop = useCallback(async () => {
-    if (!activeThreadId) {
+    if (!routeThreadId) {
       setError("Send a computer-use request first.");
       return;
     }
     setError(undefined);
-    await discoverDesktop(activeThreadId);
-  }, [activeThreadId, discoverDesktop]);
+    await discoverDesktop(routeThreadId);
+  }, [routeThreadId, discoverDesktop]);
 
   return (
     <AssistantRuntimeProvider runtime={runtime}>
@@ -194,12 +206,14 @@ export function AtlasApp() {
               </button>
             )}
             <h1 className="truncate text-sm font-medium">Atlas</h1>
-            <button
-              onClick={() => void openDesktop()}
-              className="ml-auto flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium hover:bg-muted"
-            >
-              <MonitorUp className="size-3.5" /> View desktop
-            </button>
+            {desktopOpen && (
+              <button
+                onClick={() => void openDesktop()}
+                className="ml-auto flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium hover:bg-muted"
+              >
+                <MonitorUp className="size-3.5" /> View desktop
+              </button>
+            )}
           </header>
           {error && (
             <div className="mx-4 mt-3 flex items-center justify-between rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
@@ -209,9 +223,7 @@ export function AtlasApp() {
               </button>
             </div>
           )}
-          <div className="min-h-0 flex-1">
-            <Thread />
-          </div>
+          <div className="min-h-0 flex-1">{children}</div>
         </section>
 
         <Dialog

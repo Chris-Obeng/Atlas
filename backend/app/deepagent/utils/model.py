@@ -1,11 +1,11 @@
-"""Gemini model instance used by the agent."""
-from langchain_google_genai import ChatGoogleGenerativeAI
+"""Model instance used by the agent — powered by Groq."""
+from langchain_groq import ChatGroq
 
 from app.core.config import settings
 
-model = ChatGoogleGenerativeAI(
+model = ChatGroq(
     model=settings.model_name,
-    google_api_key=settings.google_api_key,
+    api_key=settings.groq_api_key,
     temperature=1.0,
     max_tokens=None,
     timeout=None,

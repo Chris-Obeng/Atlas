@@ -1,0 +1,45 @@
+Progress: resolved 0, reused 1, downloaded 0, added 0
+ WARN  deprecated eslint@9.39.5: This version is no longer supported. Please see https://eslint.org/version-support for other options.
+Progress: resolved 13, reused 13, downloaded 0, added 0
+Progress: resolved 24, reused 23, downloaded 0, added 0
+Progress: resolved 24, reused 24, downloaded 0, added 0
+Progress: resolved 45, reused 40, downloaded 0, added 0
+Progress: resolved 54, reused 40, downloaded 0, added 0
+Progress: resolved 76, reused 53, downloaded 0, added 0
+Progress: resolved 98, reused 75, downloaded 0, added 0
+Progress: resolved 120, reused 97, downloaded 0, added 0
+Progress: resolved 151, reused 128, downloaded 1, added 0
+Progress: resolved 205, reused 157, downloaded 1, added 0
+Progress: resolved 223, reused 175, downloaded 1, added 0
+Progress: resolved 232, reused 184, downloaded 1, added 0
+Progress: resolved 250, reused 202, downloaded 1, added 0
+Progress: resolved 307, reused 251, downloaded 1, added 0
+Progress: resolved 347, reused 269, downloaded 1, added 0
+Progress: resolved 365, reused 287, downloaded 1, added 0
+Progress: resolved 394, reused 315, downloaded 1, added 0
+Progress: resolved 429, reused 351, downloaded 1, added 0
+Progress: resolved 452, reused 374, downloaded 1, added 0
+Progress: resolved 489, reused 411, downloaded 1, added 0
+Progress: resolved 509, reused 431, downloaded 1, added 0
+Progress: resolved 532, reused 454, downloaded 1, added 0
+Progress: resolved 554, reused 472, downloaded 1, added 0
+Progress: resolved 575, reused 493, downloaded 2, added 0
+Progress: resolved 588, reused 506, downloaded 2, added 0
+Progress: resolved 608, reused 528, downloaded 2, added 0
+Progress: resolved 642, reused 562, downloaded 2, added 0
+Progress: resolved 687, reused 607, downloaded 2, added 0
+Progress: resolved 725, reused 650, downloaded 2, added 0
+Progress: resolved 768, reused 693, downloaded 2, added 0
+Progress: resolved 794, reused 719, downloaded 2, added 0
+Progress: resolved 840, reused 765, downloaded 2, added 0
+Progress: resolved 851, reused 776, downloaded 2, added 0
+Packages: +2
+++
+Progress: resolved 851, reused 776, downloaded 2, added 1
+Progress: resolved 851, reused 776, downloaded 2, added 2
+Progress: resolved 851, reused 776, downloaded 2, added 2, done
+
+dependencies:
++ @deepgram/sdk 5.10.1
+
+Done in 45.4s using pnpm v10.32.1

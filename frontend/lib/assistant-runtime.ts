@@ -1,7 +1,14 @@
-import type { ChatModelAdapter, ThreadMessage } from "@assistant-ui/react";
+import type {
+  ChatModelAdapter,
+  SourceMessagePart,
+  ThreadAssistantMessagePart,
+  ThreadMessage,
+  ToolCallMessagePart,
+} from "@assistant-ui/react";
 
 import { sendMessage } from "@/lib/api";
 import { parseSse } from "@/lib/sse";
+import { extractDomain } from "@/lib/utils";
 
 type GetToken = () => Promise<string | null>;
 
@@ -19,6 +26,29 @@ function messageText(message: ThreadMessage): string {
     .join("\n");
 }
 
+/** Collect `url` sources out of a Tavily `internet_search` tool result. */
+function extractSearchSources(output: unknown): SourceMessagePart[] {
+  if (typeof output !== "object" || output === null) return [];
+  const results = (output as { results?: unknown }).results;
+  if (!Array.isArray(results)) return [];
+
+  const sources: SourceMessagePart[] = [];
+  for (const item of results) {
+    if (typeof item !== "object" || item === null) continue;
+    const url = (item as { url?: unknown }).url;
+    if (typeof url !== "string" || !url) continue;
+    const title = (item as { title?: unknown }).title;
+    sources.push({
+      type: "source",
+      sourceType: "url",
+      id: url,
+      url,
+      title: typeof title === "string" && title ? title : extractDomain(url),
+    });
+  }
+  return sources;
+}
+
 export function createAtlasAdapter(
   getToken: GetToken,
   callbacks: AtlasAdapterCallbacks = {},
@@ -30,6 +60,15 @@ export function createAtlasAdapter(
       const latestUser = [...messages].reverse().find((message) => message.role === "user");
       if (!latestUser) throw new Error("No user message found.");
 
+      // The message content is rebuilt as a full snapshot on every yield:
+      // text parts stream incrementally, tool-call parts appear on tool_start
+      // and resolve on tool_end, and source parts land when the run finishes.
+      const parts: ThreadAssistantMessagePart[] = [];
+      const pendingTools = new Map<string, number>();
+      const sources: SourceMessagePart[] = [];
+      const seenSourceUrls = new Set<string>();
+      let textPart: { type: "text"; text: string } | null = null;
+
       try {
         const response = await sendMessage(
           getToken,
@@ -37,18 +76,71 @@ export function createAtlasAdapter(
           messageText(latestUser),
           abortSignal,
         );
-        let text = "";
 
         for await (const item of parseSse(response, abortSignal)) {
           const data = item.data as EventPayload;
+
           if (item.event === "text_delta" && typeof data.token === "string") {
-            text += data.token;
-            yield { content: [{ type: "text", text }] };
-          } else if (
-            item.event === "tool_start" &&
-            data.tool_name === "computer_use"
-          ) {
-            callbacks.onComputerUseStart?.(unstable_threadId);
+            if (!textPart) {
+              textPart = { type: "text", text: "" };
+              parts.push(textPart);
+            }
+            textPart.text += data.token;
+            yield { content: [...parts] };
+          } else if (item.event === "tool_start") {
+            textPart = null; // close the current text run
+            const toolName =
+              typeof data.tool_name === "string" ? data.tool_name : "unknown";
+            const toolInput =
+              typeof data.tool_input === "object" && data.tool_input !== null
+                ? data.tool_input
+                : {};
+            const toolCallId =
+              typeof data.run_id === "string" && data.run_id
+                ? data.run_id
+                : crypto.randomUUID();
+
+            pendingTools.set(toolCallId, parts.length);
+            parts.push({
+              type: "tool-call",
+              toolCallId,
+              toolName,
+              args: toolInput as ToolCallMessagePart["args"],
+              argsText: JSON.stringify(toolInput),
+            });
+            yield { content: [...parts] };
+
+            if (toolName === "computer_use") {
+              callbacks.onComputerUseStart?.(unstable_threadId);
+            }
+          } else if (item.event === "tool_end") {
+            const toolCallId =
+              typeof data.run_id === "string" ? data.run_id : undefined;
+            const index =
+              toolCallId !== undefined
+                ? pendingTools.get(toolCallId)
+                : undefined;
+            const existing =
+              index !== undefined ? parts[index] : undefined;
+            if (index !== undefined && existing?.type === "tool-call") {
+              parts[index] = { ...existing, result: data.tool_output };
+              pendingTools.delete(toolCallId!);
+
+              if (existing.toolName === "internet_search") {
+                for (const source of extractSearchSources(data.tool_output)) {
+                  if (source.sourceType !== "url") continue;
+                  if (seenSourceUrls.has(source.url)) continue;
+                  seenSourceUrls.add(source.url);
+                  sources.push(source);
+                }
+              }
+            }
+            yield { content: [...parts] };
+          } else if (item.event === "done") {
+            if (sources.length) {
+              parts.push(...sources);
+              yield { content: [...parts] };
+            }
           } else if (item.event === "error") {
             throw new Error(
               typeof data.message === "string" ? data.message : "Agent run failed.",
@@ -56,7 +148,7 @@ export function createAtlasAdapter(
           }
         }
 
-        if (!text) yield { content: [{ type: "text", text: "" }] };
+        if (!parts.length) yield { content: [{ type: "text", text: "" }] };
       } finally {
         callbacks.onRunSettled?.(unstable_threadId);
       }

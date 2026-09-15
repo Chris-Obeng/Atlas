@@ -27,14 +27,16 @@ class Settings(BaseSettings):
     )
     
     database_url: str
-    google_api_key: str
     model_name: str
     tavily_api_key: str
     e2b_api_key: str
+    groq_api_key: str
     clerk_secret_key: str = ""
     clerk_jwt_key: str = ""
     clerk_authorized_parties: CommaSeparatedStrings = ["http://localhost:3000"]
     cors_origins: CommaSeparatedStrings = ["http://localhost:3000"]
+    # Server-only shared secret for the Clerk webhook user-sync endpoint.
+    internal_api_secret: str = ""
 
     @property
     def sqlalchemy_url(self) -> str:

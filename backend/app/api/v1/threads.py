@@ -1,17 +1,69 @@
 import logging
 from typing import Annotated
+import uuid
 
 from fastapi import APIRouter, HTTPException, Query, status
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import func, select
 
 from app.api.dependencies import CurrentUserIdDep
 from app.core.database import SessionDep
 from app.deepagent.e2b import kill_sandbox
-from app.schemas.thread import Thread, ThreadCreate, ThreadList, ThreadPublic
+from app.deepagent.utils.model import model
+from app.schemas.thread import (
+    Thread,
+    ThreadCreate,
+    ThreadList,
+    ThreadPublic,
+    ThreadTitleMessage,
+    ThreadTitleOutput,
+    ThreadTitleRequest,
+    ThreadTitleResponse,
+    ThreadUpdate,
+)
 
 router = APIRouter(prefix="/threads", tags=["threads"])
 
 logger = logging.getLogger(__name__)
+
+DEFAULT_THREAD_TITLE = "New conversation"
+
+_TITLE_SYSTEM_PROMPT = (
+    "You write ultra-short conversation titles the way Claude and ChatGPT do: "
+    "2-5 words, under 40 characters, plain text, no quotes, no trailing period, "
+    "no emojis. Capture the user's actual topic, not generic phrases."
+)
+
+
+async def _generate_title(messages: list[ThreadTitleMessage]) -> str:
+    """Summarize a conversation into a short title via structured output.
+
+    Falls back to the default title if the transcript is empty or the model
+    call fails — a failed title must never break the chat flow.
+    """
+    transcript = "\n".join(
+        f"{m.role}: {m.content[:300]}" for m in messages[:6] if m.content
+    )
+    if not transcript.strip():
+        return DEFAULT_THREAD_TITLE
+    try:
+        structured = model.with_structured_output(ThreadTitleOutput)
+        result = await structured.ainvoke(
+            [
+                {"role": "system", "content": _TITLE_SYSTEM_PROMPT},
+                {
+                    "role": "user",
+                    "content": (
+                        "Write a title for this conversation:\n\n" + transcript
+                    ),
+                },
+            ]
+        )
+        title = result.title.strip().strip('"').strip()
+        return title[:255] or DEFAULT_THREAD_TITLE
+    except Exception as e:
+        logger.warning("Thread title generation failed: %s", e)
+        return DEFAULT_THREAD_TITLE
 
 
 def _get_or_404(session: SessionDep, thread_id: str, user_id: str) -> Thread:
@@ -28,9 +80,42 @@ def _get_or_404(session: SessionDep, thread_id: str, user_id: str) -> Thread:
 def create_thread(
     body: ThreadCreate, session: SessionDep, user_id: CurrentUserIdDep
 ) -> ThreadPublic:
-    thread = Thread.model_validate(body, update={"user_id": user_id})
+    """Create a conversation, safely accepting retries for a supplied ID.
+
+    assistant-ui may retry initialization after a navigation or reconnect. A
+    client-supplied thread ID is therefore treated as an idempotency key, but
+    ownership is always enforced: an ID belonging to another user is never
+    returned or overwritten.
+    """
+    thread_id = body.thread_id or str(uuid.uuid4())
+
+    existing = session.get(Thread, thread_id)
+    if existing is not None:
+        if existing.user_id != user_id:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="A thread with this ID already exists.",
+            )
+        return ThreadPublic.model_validate(existing)
+
+    thread = Thread(thread_id=thread_id, title=body.title, user_id=user_id)
     session.add(thread)
-    session.commit()
+    try:
+        session.commit()
+    except IntegrityError:
+        # Close the failed transaction before checking whether another request
+        # won the same ID race. This keeps retries idempotent under concurrency.
+        session.rollback()
+        existing = session.get(Thread, thread_id)
+        if existing is None:
+            raise
+        if existing.user_id != user_id:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="A thread with this ID already exists.",
+            )
+        return ThreadPublic.model_validate(existing)
+
     session.refresh(thread)
     return ThreadPublic.model_validate(thread)
 
@@ -66,6 +151,47 @@ def get_thread(
 ) -> ThreadPublic:
     thread = _get_or_404(session, thread_id, user_id)
     return ThreadPublic.model_validate(thread)
+
+
+@router.patch("/{thread_id}")
+def update_thread(
+    thread_id: str,
+    body: ThreadUpdate,
+    session: SessionDep,
+    user_id: CurrentUserIdDep,
+) -> ThreadPublic:
+    """Rename a thread (assistant-ui calls this after title generation)."""
+    thread = _get_or_404(session, thread_id, user_id)
+    thread.title = body.title
+    session.add(thread)
+    session.commit()
+    session.refresh(thread)
+    return ThreadPublic.model_validate(thread)
+
+
+@router.post("/{thread_id}/title")
+async def generate_thread_title(
+    thread_id: str,
+    body: ThreadTitleRequest,
+    session: SessionDep,
+    user_id: CurrentUserIdDep,
+) -> ThreadTitleResponse:
+    """Generate and persist a conversation title from recent messages.
+
+    Idempotent: once a thread has a real (non-default) title, this returns the
+    existing title without calling the model, so repeat triggers after page
+    reloads are cheap and never overwrite a title — including manual renames.
+    """
+    thread = _get_or_404(session, thread_id, user_id)
+    if thread.title and thread.title != DEFAULT_THREAD_TITLE:
+        return ThreadTitleResponse(thread_id=thread_id, title=thread.title)
+
+    title = await _generate_title(body.messages)
+    if title != DEFAULT_THREAD_TITLE:
+        thread.title = title
+        session.add(thread)
+        session.commit()
+    return ThreadTitleResponse(thread_id=thread_id, title=title)
 
 
 @router.delete("/{thread_id}", status_code=status.HTTP_204_NO_CONTENT)

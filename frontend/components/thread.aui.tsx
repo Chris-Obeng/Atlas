@@ -16,6 +16,13 @@ import {
   ReasoningText,
   ReasoningTrigger,
 } from "@/components/reasoning.aui";
+import { Sources, type Source } from "@/components/assistant-ui/elements/sources";
+import { ThinkingIndicator } from "@/components/assistant-ui/elements/thinking-indicator";
+import {
+  WebSearch,
+  type WebSearchResult,
+} from "@/components/assistant-ui/elements/web-search";
+import { extractDomain } from "@/lib/utils";
 import { ToolFallback } from "@/components/tool-fallback.aui";
 import {
   ToolGroupContent,
@@ -60,6 +67,9 @@ import {
 import {
   createContext,
   useContext,
+  useEffect,
+  useMemo,
+  useState,
   type ComponentType,
   type FC,
   type PropsWithChildren,
@@ -290,6 +300,95 @@ const ComposerAction: FC = () => {
   );
 };
 
+/** Renders the `internet_search` tool call with the WebSearch element. */
+const InternetSearchCall: FC<{ part: { args: unknown; result?: unknown } }> = ({
+  part,
+}) => {
+  const query =
+    typeof (part.args as { query?: unknown })?.query === "string"
+      ? ((part.args as { query: string }).query ?? "")
+      : "";
+
+  const results = useMemo<readonly WebSearchResult[]>(() => {
+    const raw = (part.result as { results?: unknown } | undefined)?.results;
+    if (!Array.isArray(raw)) return [];
+    return raw.flatMap((item): WebSearchResult[] => {
+      if (typeof item !== "object" || item === null) return [];
+      const url = (item as { url?: unknown }).url;
+      if (typeof url !== "string" || !url) return [];
+      const title = (item as { title?: unknown }).title;
+      const domain = extractDomain(url);
+      return [
+        { title: typeof title === "string" && title ? title : domain, domain },
+      ];
+    });
+  }, [part.result]);
+
+  return (
+    <WebSearch
+      query={query}
+      results={results}
+      visibleResults={results.length}
+      searching={part.result === undefined}
+      cycle={0}
+    />
+  );
+};
+
+/** Collapsed source-cards row collecting this message's `source` parts. */
+const MessageSources: FC = () => {
+  const parts = useAuiState((s) => s.message.parts);
+  const [open, setOpen] = useState(false);
+
+  const sources = useMemo<Source[]>(
+    () =>
+      parts.flatMap((part) => {
+        if (part.type !== "source" || part.sourceType !== "url") return [];
+        const domain = extractDomain(part.url);
+        return [{ domain, title: part.title ?? domain }];
+      }),
+    [parts],
+  );
+
+  if (sources.length === 0) return null;
+  return <Sources sources={sources} open={open} onOpenChange={setOpen} />;
+};
+
+/** Label naming what the assistant is doing while its message runs. */
+function useThinkingLabel() {
+  return useAuiState((s) => {
+    if (s.message.status?.type !== "running") return undefined;
+    const pending = s.message.parts.find(
+      (part) => part.type === "tool-call" && part.result === undefined,
+    );
+    if (pending?.type === "tool-call") return `Running ${pending.toolName}`;
+    return s.message.parts.length === 0 ? "Thinking" : undefined;
+  });
+}
+
+function useElapsedLabel(active: boolean) {
+  const [label, setLabel] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    if (!active) {
+      setLabel(undefined);
+      return;
+    }
+    const start = Date.now();
+    const id = setInterval(() => {
+      setLabel(`${Math.round((Date.now() - start) / 1000)}s`);
+    }, 1000);
+    return () => clearInterval(id);
+  }, [active]);
+  return label;
+}
+
+const AssistantThinking: FC = () => {
+  const label = useThinkingLabel();
+  const elapsed = useElapsedLabel(label !== undefined);
+  if (label === undefined) return null;
+  return <ThinkingIndicator label={label} elapsed={elapsed} />;
+};
+
 const MessageError: FC = () => {
   return (
     <MessagePrimitive.Error>
@@ -322,6 +421,7 @@ const AssistantMessage: FC = () => {
         className="text-foreground px-2 leading-relaxed wrap-break-word"
       >
         <MessagePrimitive.GroupedParts
+          indicator="never"
           groupBy={groupPartByType({
             reasoning: ["group-chainOfThought", "group-reasoning"],
             "tool-call": ["group-chainOfThought", "group-tool"],
@@ -366,7 +466,11 @@ const AssistantMessage: FC = () => {
               case "reasoning":
                 return <Reasoning {...part} />;
               case "tool-call":
-                return part.toolUI ?? <ToolFallbackComponent {...part} />;
+                if (part.toolUI) return part.toolUI;
+                if (part.toolName === "internet_search") {
+                  return <InternetSearchCall part={part} />;
+                }
+                return <ToolFallbackComponent {...part} />;
               case "data":
                 return part.dataRendererUI;
               case "file":
@@ -396,6 +500,8 @@ const AssistantMessage: FC = () => {
             }
           }}
         </MessagePrimitive.GroupedParts>
+        <MessageSources />
+        <AssistantThinking />
         <MessageError />
       </div>
 

@@ -12,6 +12,14 @@ export type ThreadListResponse = {
   offset: number;
 };
 
+export type ChatMessageSummary = {
+  message_id: string;
+  thread_id: string;
+  role: "user" | "assistant";
+  content: string;
+  created_at: string;
+};
+
 export type SandboxStreamResponse = {
   thread_id: string;
   sandbox_id: string;
@@ -65,10 +73,53 @@ export async function createThread(getToken: GetToken, title = "New conversation
   return (await response.json()) as ThreadSummary;
 }
 
+export async function getThreadMessages(
+  getToken: GetToken,
+  threadId: string,
+) {
+  const response = await authorizedFetch(
+    `/v1/threads/${threadId}/messages`,
+    getToken,
+  );
+  return (await response.json()) as ChatMessageSummary[];
+}
+
 export async function deleteThread(getToken: GetToken, threadId: string) {
   await authorizedFetch(`/v1/threads/${threadId}`, getToken, {
     method: "DELETE",
   });
+}
+
+export async function updateThreadTitle(
+  getToken: GetToken,
+  threadId: string,
+  title: string,
+) {
+  const response = await authorizedFetch(`/v1/threads/${threadId}`, getToken, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ title }),
+  });
+  return (await response.json()) as ThreadSummary;
+}
+
+export type ThreadTitleMessage = { role: string; content: string };
+
+export async function generateThreadTitle(
+  getToken: GetToken,
+  threadId: string,
+  messages: ThreadTitleMessage[],
+) {
+  const response = await authorizedFetch(
+    `/v1/threads/${threadId}/title`,
+    getToken,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ messages }),
+    },
+  );
+  return (await response.json()) as { thread_id: string; title: string };
 }
 
 export async function getSandboxStream(getToken: GetToken, threadId: string) {

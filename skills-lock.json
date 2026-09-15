@@ -62,6 +62,90 @@
       "skillPath": "config/skills/deepagents-typescript-quickstart/SKILL.md",
       "computedHash": "149e9cc50cf5c1d5be46a5383bf39e64070e822a54163d0ec3d1e9ce28aa390a"
     },
+    "deepgram-js-audio-intelligence": {
+      "source": "deepgram/deepgram-js-sdk",
+      "sourceType": "github",
+      "skillPath": ".agents/skills/deepgram-js-audio-intelligence/SKILL.md",
+      "computedHash": "765fb6a515d557b0a079d025dc28aeef82d19690173f0fea6e9b369335d07b51"
+    },
+    "deepgram-js-conversational-stt": {
+      "source": "deepgram/deepgram-js-sdk",
+      "sourceType": "github",
+      "skillPath": ".agents/skills/deepgram-js-conversational-stt/SKILL.md",
+      "computedHash": "8db15d31d3783ecac4fc41b11a0f5f771fde436bf122cfaf2ba1517b2f9d9b8a"
+    },
+    "deepgram-js-management-api": {
+      "source": "deepgram/deepgram-js-sdk",
+      "sourceType": "github",
+      "skillPath": ".agents/skills/deepgram-js-management-api/SKILL.md",
+      "computedHash": "990600b132d8d980b8ade798314b14f89718914b55215014a25e3572b67ae7f0"
+    },
+    "deepgram-js-speech-to-text": {
+      "source": "deepgram/deepgram-js-sdk",
+      "sourceType": "github",
+      "skillPath": ".agents/skills/deepgram-js-speech-to-text/SKILL.md",
+      "computedHash": "3662ba203445f16efb97ed5898e9a4b6432b9fac4d38e5543161f9efb617b0ed"
+    },
+    "deepgram-js-text-to-speech": {
+      "source": "deepgram/deepgram-js-sdk",
+      "sourceType": "github",
+      "skillPath": ".agents/skills/deepgram-js-text-to-speech/SKILL.md",
+      "computedHash": "65d1aa21bdf51a6aa492c58f2185ce8942aedd5da4bb4b2dda4da68fa0030e06"
+    },
+    "deepgram-js-voice-agent": {
+      "source": "deepgram/deepgram-js-sdk",
+      "sourceType": "github",
+      "skillPath": ".agents/skills/deepgram-js-voice-agent/SKILL.md",
+      "computedHash": "a580f81f00ce5a3d2a6dce07cd8fb091a570b59a7e639b68af2b608db0f70418"
+    },
+    "deepgram-python-audio-intelligence": {
+      "source": "deepgram/deepgram-python-sdk",
+      "sourceType": "github",
+      "skillPath": ".agents/skills/deepgram-python-audio-intelligence/SKILL.md",
+      "computedHash": "7cb5d9ef6f4109fc0b7eed940340f04e2abad96c335443469c0f0d772f45b18b"
+    },
+    "deepgram-python-conversational-stt": {
+      "source": "deepgram/deepgram-python-sdk",
+      "sourceType": "github",
+      "skillPath": ".agents/skills/deepgram-python-conversational-stt/SKILL.md",
+      "computedHash": "9ce74337d00312af378282a84bf041046121a6259458a6da272e0d8d4052604d"
+    },
+    "deepgram-python-management-api": {
+      "source": "deepgram/deepgram-python-sdk",
+      "sourceType": "github",
+      "skillPath": ".agents/skills/deepgram-python-management-api/SKILL.md",
+      "computedHash": "cc5221fa0636be1cc4694a6495402abfada4cff5763001882bf7eac690a35115"
+    },
+    "deepgram-python-speech-to-text": {
+      "source": "deepgram/deepgram-python-sdk",
+      "sourceType": "github",
+      "skillPath": ".agents/skills/deepgram-python-speech-to-text/SKILL.md",
+      "computedHash": "ce5685ad02ba1cb556d1713d6e2c080852b37d3a268fc029bd3b0ddba10b6d31"
+    },
+    "deepgram-python-text-intelligence": {
+      "source": "deepgram/deepgram-python-sdk",
+      "sourceType": "github",
+      "skillPath": ".agents/skills/deepgram-python-text-intelligence/SKILL.md",
+      "computedHash": "6b48b028db76f6cfa19d462ab61d896c88b84dc86f894a0a6fd5883678189f52"
+    },
+    "deepgram-python-text-to-speech": {
+      "source": "deepgram/deepgram-python-sdk",
+      "sourceType": "github",
+      "skillPath": ".agents/skills/deepgram-python-text-to-speech/SKILL.md",
+      "computedHash": "e958c549181b37a7a870efa7c0a9d9043eaf9124a0e04836ecab4a1dd8f14179"
+    },
+    "deepgram-python-voice-agent": {
+      "source": "deepgram/deepgram-python-sdk",
+      "sourceType": "github",
+      "skillPath": ".agents/skills/deepgram-python-voice-agent/SKILL.md",
+      "computedHash": "741021e2c31891c67a2ad4708e653a205812f3e0255bc9b635aacc955bbd6543"
+    },
+    "docs": {
+      "source": "deepgram/skills",
+      "sourceType": "github",
+      "skillPath": "skills/docs/SKILL.md",
+      "computedHash": "0cc5c486d16cc10bfd9500f5d6586b7ef48e3af71f2b7fee95494e2fa0ea9087"
+    },
     "e2b-desktop": {
       "source": "skills.volces.com",
       "sourceUrl": "https://skills.volces.com/c/arkclaw-personal/skills/clawhub/eyhn",

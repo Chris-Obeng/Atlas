@@ -30,13 +30,13 @@ def test_lifespan_uses_async_persistence_and_resets_agent(monkeypatch):
         return manager
 
     monkeypatch.setattr(
-        main.AsyncPostgresSaver,
-        "from_conn_string",
+        main,
+        "checkpointer_context",
         fake_context("saver", saver),
     )
     monkeypatch.setattr(
-        main.AsyncPostgresStore,
-        "from_conn_string",
+        main,
+        "store_context",
         fake_context("store", store),
     )
     monkeypatch.setattr(main, "create_db_and_tables", lambda: None)
@@ -47,8 +47,10 @@ def test_lifespan_uses_async_persistence_and_resets_agent(monkeypatch):
 
     async def run():
         async with main.lifespan(main.app):
-            assert saver.setup_called
-            assert store.setup_called
+            assert calls == [
+                ("saver", main.settings.postgres_dsn),
+                ("store", main.settings.postgres_dsn),
+            ]
             assert agent_module.agent is compiled_agent
         assert agent_module.agent is None
 

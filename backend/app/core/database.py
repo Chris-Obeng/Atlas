@@ -8,7 +8,11 @@ from app.core.config import settings
 
 database_url = settings.sqlalchemy_url
 
-engine = create_engine(database_url)
+engine = create_engine(
+    database_url,
+    pool_pre_ping=True,
+    pool_recycle=1800,
+)
 
 
 def create_db_and_tables():
