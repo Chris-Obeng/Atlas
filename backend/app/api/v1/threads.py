@@ -1,4 +1,5 @@
 import logging
+import re
 from typing import Annotated
 import uuid
 
@@ -29,10 +30,21 @@ logger = logging.getLogger(__name__)
 DEFAULT_THREAD_TITLE = "New conversation"
 
 _TITLE_SYSTEM_PROMPT = (
-    "You write ultra-short conversation titles the way Claude and ChatGPT do: "
-    "2-5 words, under 40 characters, plain text, no quotes, no trailing period, "
-    "no emojis. Capture the user's actual topic, not generic phrases."
+    "You generate conversation titles the way Claude and ChatGPT do. Rules:\n"
+    "- 2-5 words, under 40 characters — short but meaningful and specific\n"
+    "- Lead with the concrete topic: the library, file, product, or error named\n"
+    "- Task request -> short verb phrase (\"Fix login redirect\", \"Summarize "
+    "Q3 report\"); topic question -> noun phrase (\"Supabase RLS policies\")\n"
+    "- Plain text only: no markdown, no quotes, no emojis, no trailing period\n"
+    "- Never generic: no \"Coding question\", \"General help\", \"New chat\"\n"
+    "\n"
+    "Examples:\n"
+    "\"how do I set up row level security in supabase\" -> \"Supabase RLS setup\"\n"
+    "\"my app crashes on startup after the update\" -> \"Debug startup crash\"\n"
+    "\"write a blog post about electric cars\" -> \"Electric cars blog post\""
 )
+
+_MARKDOWN_CHARS_RE = re.compile(r"[*_#`~\[\]()]+")
 
 
 async def _generate_title(messages: list[ThreadTitleMessage]) -> str:
@@ -54,12 +66,16 @@ async def _generate_title(messages: list[ThreadTitleMessage]) -> str:
                 {
                     "role": "user",
                     "content": (
-                        "Write a title for this conversation:\n\n" + transcript
+                        "Write a title for this conversation. Base it mainly "
+                        "on the user's first request:\n\n" + transcript
                     ),
                 },
             ]
         )
-        title = result.title.strip().strip('"').strip()
+        # Strip markdown syntax defensively — titles render as plain text in
+        # the sidebar, so `**Title**` or `## Title` would show literal chars.
+        title = _MARKDOWN_CHARS_RE.sub("", result.title).strip().strip('"').strip()
+        title = " ".join(title.split())
         return title[:255] or DEFAULT_THREAD_TITLE
     except Exception as e:
         logger.warning("Thread title generation failed: %s", e)

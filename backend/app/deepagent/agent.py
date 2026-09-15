@@ -17,7 +17,12 @@ agent: Any = None
 
 @dataclass(frozen=True)
 class AgentContext:
+    """Runtime context injected into every tool call (OSS LangGraph
+    `Runtime.context` — passed via `context=...` at invoke time; does not
+    depend on LangSmith Platform's `server_info`)."""
+
     thread_id: str
+    user_id: str
 
 
 @tool(args_schema=ComputerUseInput)
@@ -34,11 +39,14 @@ async def computer_use(
 
 def create_agent(checkpointer: Any, store: Any) -> Any:
     """Build the Deep Agent with Postgres-backed checkpointer and store."""
+    # /memories/ is routed to the persistent store, namespaced per user so
+    # memories survive across conversations and stay private to their owner.
+    # Everything else stays in thread-scoped state.
     backend = CompositeBackend(
         default=StateBackend(),
         routes={
             "/memories/": StoreBackend(
-                namespace=lambda _runtime: ("memories",),
+                namespace=lambda rt: (rt.context.user_id, "memories"),
                 store=store,
             ),
         },

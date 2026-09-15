@@ -68,8 +68,8 @@ class ThreadTitleOutput(SQLModel):
         str,
         Field(
             description=(
-                "Ultra-short conversation title: 2-5 words, under 40 "
-                "characters, capturing the user's actual topic"
+                "Short, meaningful conversation title: 2-5 words naming "
+                "the concrete topic or task, under 40 characters"
             ),
             max_length=60,
         ),

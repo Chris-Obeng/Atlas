@@ -72,6 +72,7 @@ async def _stream_agent(
     input_data: Any,
     config: dict,
     thread_id: str,
+    user_id: str,
     session: Session | None = None,
 ) -> AsyncIterable[ServerSentEvent]:
     final_content = ""
@@ -80,7 +81,7 @@ async def _stream_agent(
         async for event in agent.astream_events(
             input_data,
             config=config,
-            context=AgentContext(thread_id=thread_id),
+            context=AgentContext(thread_id=thread_id, user_id=user_id),
             version="v2",
         ):
             kind = event.get("event", "")
@@ -167,6 +168,7 @@ async def chat(
         {"messages": [{"role": "user", "content": body.message}]},
         _build_config(thread_id),
         thread_id,
+        _thread.user_id,
         session,
     ):
         yield event
@@ -197,6 +199,7 @@ async def resume(
         Command(resume=payload),
         config,
         thread_id,
+        _thread.user_id,
         session,
     ):
         yield event
