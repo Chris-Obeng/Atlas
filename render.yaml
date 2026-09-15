@@ -9,11 +9,12 @@ services:
     # below hits that port.
     healthCheckPath: /health
     buildCommand: "pip install -r requirements.txt"
-    startCommand: "uvicorn backend.app.main:app --host 0.0.0.0 --port $PORT"
+    # Code imports `app.*` — the package only resolves with cwd=backend/,
+    # so the start command cds in first (build still runs from repo root).
+    startCommand: "cd backend && uvicorn app.main:app --host 0.0.0.0 --port $PORT"
     envVars:
-      # Render's native Python tops out below 3.14 — pin a supported version.
-      - key: PYTHON_VERSION
-        value: "3.13"
+      # Render's native Python (3.14.x default) already satisfies
+      # requires-python >=3.13 — no version pin needed.
       - key: MODEL_NAME
         value: "qwen/qwen3.8-27b"
 
