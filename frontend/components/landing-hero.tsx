@@ -68,7 +68,7 @@ export function LandingHero() {
           Now with real computer use
         </Badge>
 
-        <h1 className="animate-in fade-in slide-in-from-bottom-4 fill-mode-both mt-6 text-4xl leading-[1.08] font-semibold tracking-tight text-balance delay-100 duration-700 sm:text-6xl lg:text-7xl">
+        <h1 className="animate-in fade-in slide-in-from-bottom-4 fill-mode-both mt-6 font-serif text-4xl leading-[1.08] font-normal tracking-tight text-balance delay-100 duration-700 sm:text-6xl lg:text-7xl">
           Hand it a task,
           <br />
           <span className="from-foreground to-muted-foreground/60 bg-gradient-to-b bg-clip-text text-transparent">

@@ -69,6 +69,44 @@ function toThreadMessage(row: ChatMessageSummary): ThreadMessage {
 export function createThreadListAdapter(
   getToken: GetToken,
 ): RemoteThreadListAdapter {
+  /**
+   * Per-thread adapters. `threadListItem` belongs to whichever thread
+   * mounted this hook, so it must be resolved lazily inside each call —
+   * never captured at hook mount.
+   *
+   * Draft ("new") threads have no `remoteId` yet and must return an empty
+   * history. If `load()` returned messages for a draft, the runtime marks
+   * the thread initialized and calls `initialize()` above — which would
+   * create a phantom remote thread on every page load.
+   */
+  function usePerThreadAdapters() {
+    const aui = useAui();
+    return useMemo<RuntimeAdapters>(
+      () => ({
+        history: {
+          async load() {
+            const { remoteId } = aui.threadListItem.getState();
+            if (!remoteId) return { headId: null, messages: [] };
+
+            const rows = await getThreadMessages(getToken, remoteId);
+            let parentId: string | null = null;
+            const messages = rows.map((row) => {
+              const message = toThreadMessage(row);
+              const item = { message, parentId };
+              parentId = message.id;
+              return item;
+            });
+            return { headId: parentId, messages };
+          },
+          // The backend persists user and assistant messages during the
+          // chat run, so there is nothing to append client-side.
+          async append() {},
+        } satisfies ThreadHistoryAdapter,
+      }),
+      [aui],
+    );
+  }
+
   return {
     async list() {
       const response = await listThreads(getToken);
@@ -112,42 +150,6 @@ export function createThreadListAdapter(
     },
     async archive() {},
     async unarchive() {},
-    /**
-     * Per-thread adapters. `threadListItem` belongs to whichever thread
-     * mounted this hook, so it must be resolved lazily inside each call —
-     * never captured at hook mount.
-     *
-     * Draft ("new") threads have no `remoteId` yet and must return an empty
-     * history. If `load()` returned messages for a draft, the runtime marks
-     * the thread initialized and calls `initialize()` above — which would
-     * create a phantom remote thread on every page load.
-     */
-    unstable_useAdapters: () => {
-      const aui = useAui();
-      return useMemo<RuntimeAdapters>(
-        () => ({
-          history: {
-            async load() {
-              const { remoteId } = aui.threadListItem.getState();
-              if (!remoteId) return { headId: null, messages: [] };
-
-              const rows = await getThreadMessages(getToken, remoteId);
-              let parentId: string | null = null;
-              const messages = rows.map((row) => {
-                const message = toThreadMessage(row);
-                const item = { message, parentId };
-                parentId = message.id;
-                return item;
-              });
-              return { headId: parentId, messages };
-            },
-            // The backend persists user and assistant messages during the
-            // chat run, so there is nothing to append client-side.
-            async append() {},
-          } satisfies ThreadHistoryAdapter,
-        }),
-        [aui],
-      );
-    },
+    unstable_useAdapters: usePerThreadAdapters,
   };
 }

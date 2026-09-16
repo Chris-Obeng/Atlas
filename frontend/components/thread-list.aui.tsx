@@ -9,11 +9,13 @@ import {
   ThreadListItemMorePrimitive,
   ThreadListItemPrimitive,
   ThreadListPrimitive,
+  useAui,
   useAuiState,
 } from "@assistant-ui/react";
 import {
   Loader2Icon,
   MoreHorizontalIcon,
+  PencilIcon,
   PlusIcon,
   SearchIcon,
   TrashIcon,
@@ -264,37 +266,82 @@ const ThreadListSkeleton: FC = () => {
 
 export const ThreadListItem: FC = () => {
   const isRunning = useAuiState((s) => s.threadListItem.isRunning);
+  const [renaming, setRenaming] = useState(false);
 
   return (
     <ThreadListItemPrimitive.Root
       data-slot="aui_thread-list-item"
       className="group hover:bg-muted focus-visible:bg-muted data-active:bg-muted has-focus-visible:bg-muted has-data-[state=open]:bg-muted relative flex h-8 items-center rounded-md transition-colors focus-visible:outline-none"
     >
-      <ThreadListItemPrimitive.Trigger
-        data-slot="aui_thread-list-item-trigger"
-        className="focus-visible:ring-ring/50 flex h-full min-w-0 flex-1 items-center rounded-md px-2.5 text-start text-sm outline-none group-hover:pe-9 group-has-focus-visible:pe-9 group-has-data-[state=open]:pe-9 group-data-active:pe-9 focus-visible:ring-1"
-      >
-        {isRunning && (
-          <Loader2Icon
-            aria-hidden
-            data-slot="aui_thread-list-item-running"
-            className="text-muted-foreground me-1.5 size-3.5 shrink-0 animate-spin"
-          />
-        )}
-        <span
-          data-slot="aui_thread-list-item-title"
-          className="min-w-0 flex-1 truncate"
+      {renaming ? (
+        <ThreadListItemRenameForm onDone={() => setRenaming(false)} />
+      ) : (
+        <ThreadListItemPrimitive.Trigger
+          data-slot="aui_thread-list-item-trigger"
+          className="focus-visible:ring-ring/50 flex h-full min-w-0 flex-1 items-center rounded-md px-2.5 text-start text-sm outline-none group-hover:pe-9 group-has-focus-visible:pe-9 group-has-data-[state=open]:pe-9 group-data-active:pe-9 focus-visible:ring-1"
         >
-          <ThreadListItemPrimitive.Title fallback="New Chat" />
-        </span>
-        {isRunning && <span className="sr-only">Running</span>}
-      </ThreadListItemPrimitive.Trigger>
-      <ThreadListItemMore />
+          {isRunning && (
+            <Loader2Icon
+              aria-hidden
+              data-slot="aui_thread-list-item-running"
+              className="text-muted-foreground me-1.5 size-3.5 shrink-0 animate-spin"
+            />
+          )}
+          <span
+            data-slot="aui_thread-list-item-title"
+            className="min-w-0 flex-1 truncate"
+          >
+            <ThreadListItemPrimitive.Title fallback="New Chat" />
+          </span>
+          {isRunning && <span className="sr-only">Running</span>}
+        </ThreadListItemPrimitive.Trigger>
+      )}
+      <ThreadListItemMore onRename={() => setRenaming(true)} />
     </ThreadListItemPrimitive.Root>
   );
 };
 
-const ThreadListItemMore: FC = () => {
+/** Inline rename editor — swaps the title row for an input, commits on Enter/blur. */
+const ThreadListItemRenameForm: FC<{ onDone: () => void }> = ({ onDone }) => {
+  const aui = useAui();
+  const currentTitle = useAuiState(
+    (s) => s.threadListItem.title ?? "",
+  );
+  const [value, setValue] = useState(currentTitle);
+  const [submitting, setSubmitting] = useState(false);
+
+  const submit = async () => {
+    const title = value.trim();
+    if (!title || title === currentTitle || submitting) {
+      onDone();
+      return;
+    }
+    setSubmitting(true);
+    try {
+      await aui.threadListItem.rename(title);
+    } finally {
+      onDone();
+    }
+  };
+
+  return (
+    <Input
+      autoFocus
+      value={value}
+      disabled={submitting}
+      aria-label="Rename thread"
+      onChange={(event) => setValue(event.target.value)}
+      onBlur={() => void submit()}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") void submit();
+        if (event.key === "Escape") onDone();
+      }}
+      className="mx-1.5 h-6 min-w-0 flex-1 px-1.5 text-sm"
+    />
+  );
+};
+
+const ThreadListItemMore: FC<{ onRename: () => void }> = ({ onRename }) => {
   return (
     <ThreadListItemMorePrimitive.Root sharedFocusGroup>
       <ThreadListItemMorePrimitive.Trigger render={<Button variant="ghost" size="icon" data-slot="aui_thread-list-item-more" className="data-[state=open]:bg-accent absolute end-1.5 top-1/2 size-6 -translate-y-1/2 p-0 opacity-0 group-hover:opacity-100 group-has-focus-visible:opacity-100 group-data-active:opacity-100 data-[state=open]:opacity-100" />}><MoreHorizontalIcon className="size-3.5" /><span className="sr-only">More options</span></ThreadListItemMorePrimitive.Trigger>
@@ -305,6 +352,14 @@ const ThreadListItemMore: FC = () => {
         data-slot="aui_thread-list-item-more-content"
         className="bg-popover text-popover-foreground data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=open]:animate-in data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=closed]:animate-out data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 z-50 min-w-32 overflow-hidden rounded-xl border p-1.5"
       >
+        <ThreadListItemMorePrimitive.Item
+          onSelect={onRename}
+          data-slot="aui_thread-list-item-rename-item"
+          className="hover:bg-accent hover:text-accent-foreground focus:bg-accent focus:text-accent-foreground flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-sm outline-none select-none"
+        >
+          <PencilIcon className="size-4" />
+          Rename
+        </ThreadListItemMorePrimitive.Item>
         <ThreadListItemPrimitive.Delete render={<ThreadListItemMorePrimitive.Item data-slot="aui_thread-list-item-more-item" className="text-destructive hover:bg-destructive/10 hover:text-destructive focus:bg-destructive/10 focus:text-destructive flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-sm outline-none select-none" />}><TrashIcon className="size-4" />Delete
                         </ThreadListItemPrimitive.Delete>
       </ThreadListItemMorePrimitive.Content>

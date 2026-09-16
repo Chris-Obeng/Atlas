@@ -21,45 +21,32 @@ def test_lifespan_uses_async_persistence_and_resets_agent(monkeypatch):
     store = FakePersistence()
     calls = []
 
-    def fake_context(kind, value):
-        @asynccontextmanager
-        async def manager(conn_string):
-            calls.append((kind, conn_string))
-            yield value
+    @asynccontextmanager
+    async def fake_persistence(conn_string):
+        calls.append(conn_string)
+        yield saver, store
 
-        return manager
-
-    monkeypatch.setattr(
-        main,
-        "checkpointer_context",
-        fake_context("saver", saver),
-    )
-    monkeypatch.setattr(
-        main,
-        "store_context",
-        fake_context("store", store),
-    )
+    monkeypatch.setattr(main, "persistence_context", fake_persistence)
     monkeypatch.setattr(main, "create_db_and_tables", lambda: None)
     compiled_agent = object()
-    monkeypatch.setattr(
-        agent_module, "create_agent", lambda checkpointer, graph_store: compiled_agent
-    )
+    received = []
+
+    def fake_create_agent(checkpointer, graph_store):
+        received.append((checkpointer, graph_store))
+        return compiled_agent
+
+    monkeypatch.setattr(agent_module, "create_agent", fake_create_agent)
 
     async def run():
         async with main.lifespan(main.app):
-            assert calls == [
-                ("saver", main.settings.postgres_dsn),
-                ("store", main.settings.postgres_dsn),
-            ]
+            assert calls == [main.settings.postgres_dsn]
+            assert received == [(saver, store)]
             assert agent_module.agent is compiled_agent
         assert agent_module.agent is None
 
     asyncio.run(run())
 
-    assert calls == [
-        ("saver", main.settings.postgres_dsn),
-        ("store", main.settings.postgres_dsn),
-    ]
+    assert calls == [main.settings.postgres_dsn]
 
 
 def test_lifespan_stops_when_thread_ownership_schema_is_missing(monkeypatch):

@@ -40,6 +40,10 @@ services:
       # 401 even though CORS passes.
       - key: CLERK_AUTHORIZED_PARTIES
         sync: false
+      # Shared secret between the frontend webhook route and /v1/users/sync.
+      # Must match the frontend service's INTERNAL_API_SECRET.
+      - key: INTERNAL_API_SECRET
+        sync: false
 
   # Frontend — Next.js (Clerk + assistant-ui). Needs a Node server for SSR,
   # so this is a web service, not a static site. Root dir = frontend/.

@@ -17,6 +17,11 @@ import {
   ReasoningTrigger,
 } from "@/components/reasoning.aui";
 import { Sources, type Source } from "@/components/assistant-ui/elements/sources";
+import {
+  ComputerUse,
+  type ComputerStep,
+} from "@/components/assistant-ui/elements/computer-use";
+import { OPEN_DESKTOP_EVENT } from "@/components/atlas-app";
 import { ThinkingIndicator } from "@/components/assistant-ui/elements/thinking-indicator";
 import {
   WebSearch,
@@ -59,9 +64,11 @@ import {
   CopyIcon,
   DownloadIcon,
   MicIcon,
+  MonitorIcon,
   MoreHorizontalIcon,
   PencilIcon,
   RefreshCwIcon,
+  SparklesIcon,
   SquareIcon,
 } from "lucide-react";
 import {
@@ -209,6 +216,9 @@ const ThreadRoot: FC<{ isEmpty: boolean; autoFocus: boolean }> = ({
             <AuiIf condition={(s) => isNewChatView(s) && s.composer.isEmpty}>
               <ThreadSuggestions />
             </AuiIf>
+            <p className="aui-thread-disclaimer text-muted-foreground/60 pb-1 text-center text-xs">
+              Atlas can make mistakes. Verify important work.
+            </p>
           </ThreadPrimitive.ViewportFooter>
         </div>
       </ThreadPrimitive.Viewport>
@@ -236,7 +246,8 @@ const ThreadScrollToBottom: FC = () => {
 const ThreadWelcome: FC = () => {
   return (
     <div className="aui-thread-welcome-root mb-6 flex flex-col items-center px-4 text-center">
-      <h1 className="aui-thread-welcome-message-inner fade-in slide-in-from-bottom-1 animate-in fill-mode-both text-2xl font-medium tracking-tight duration-200">
+      <h1 className="aui-thread-welcome-message-inner fade-in slide-in-from-bottom-1 animate-in fill-mode-both font-serif text-3xl font-normal tracking-tight duration-200 flex items-center gap-3">
+        <SparklesIcon className="aui-thread-welcome-sparkle text-primary size-7" />
         How can I help you today?
       </h1>
     </div>
@@ -354,6 +365,126 @@ const MessageSources: FC = () => {
   return <Sources sources={sources} open={open} onOpenChange={setOpen} />;
 };
 
+/** E2B desktop resolution — tool args carry pixel coordinates. */
+const DESKTOP_WIDTH = 1280;
+const DESKTOP_HEIGHT = 800;
+
+const DESKTOP_URL = "atlas://desktop";
+
+/** Human-readable label for one computer_use action's args. */
+function computerActionTarget(args: Record<string, unknown>): string {
+  const text = args.text ?? args.url ?? args.command;
+  if (typeof text === "string" && text) return text;
+  if (typeof args.direction === "string") return args.direction;
+  return "";
+}
+
+/**
+ * Groups consecutive `computer_use` calls into one browser-chrome frame:
+ * the latest screenshot is the screen, and a cursor trail marks the last
+ * few pointer actions — the pattern documented for the computer-use
+ * element. The "Open" affordance asks the app shell to show the live
+ * noVNC viewer.
+ */
+const ComputerUseGroup: FC<
+  PropsWithChildren<{ group: ThreadGroupPart }>
+> = ({ group }) => {
+  const parts = useAuiState((s) => s.message.parts);
+
+  const { steps, screenshot, url } = useMemo(() => {
+    const steps: ComputerStep[] = [];
+    let screenshot: string | undefined;
+    let url = DESKTOP_URL;
+
+    for (const index of group.indices) {
+      const part = parts[index];
+      if (part?.type !== "tool-call" || part.toolName !== "computer_use")
+        continue;
+      const args = (part.args ?? {}) as Record<string, unknown>;
+      const action =
+        typeof args.action === "string" ? args.action : "action";
+      const x =
+        typeof args.x === "number"
+          ? (args.x / DESKTOP_WIDTH) * 100
+          : undefined;
+      const y =
+        typeof args.y === "number"
+          ? (args.y / DESKTOP_HEIGHT) * 100
+          : undefined;
+      const endX =
+        typeof args.end_x === "number"
+          ? (args.end_x / DESKTOP_WIDTH) * 100
+          : undefined;
+      const endY =
+        typeof args.end_y === "number"
+          ? (args.end_y / DESKTOP_HEIGHT) * 100
+          : undefined;
+      steps.push({
+        id: part.toolCallId ?? `step-${index}`,
+        action,
+        target: computerActionTarget(args),
+        x: endX ?? x,
+        y: endY ?? y,
+      });
+
+      // Latest frame wins — screenshots arrive as data URIs.
+      if (
+        typeof part.result === "string" &&
+        part.result.startsWith("data:image/")
+      ) {
+        screenshot = part.result;
+      }
+      if (action === "open_url" && typeof args.url === "string") {
+        url = args.url;
+      }
+    }
+
+    return { steps, screenshot, url };
+  }, [parts, group.indices]);
+
+  const busy = group.status.type === "running";
+
+  return (
+    <ComputerUse
+      url={url}
+      steps={steps}
+      activeIndex={steps.length - 1}
+      busy={busy}
+      onOpenLive={() => window.dispatchEvent(new Event(OPEN_DESKTOP_EVENT))}
+      className="my-2"
+    >
+      {screenshot ? (
+        // eslint-disable-next-line @next/next/no-img-element -- data URI from the agent
+        <img
+          src={screenshot}
+          alt="Desktop screenshot"
+          className="absolute inset-0 size-full object-cover"
+        />
+      ) : (
+        <div className="text-muted-foreground absolute inset-0 flex flex-col items-center justify-center gap-2">
+          <MonitorIcon className="size-6 animate-pulse" />
+          <span className="text-xs">Starting desktop…</span>
+        </div>
+      )}
+    </ComputerUse>
+  );
+};
+
+/** Verb-style labels so the status line reads like a person working. */
+const TOOL_STATUS_LABELS: Record<string, string> = {
+  internet_search: "Searching the web",
+  fetch_url: "Reading a page",
+  computer_use: "Using the desktop",
+  task: "Running a subtask",
+  write_todos: "Planning next steps",
+  read_file: "Reading a file",
+  write_file: "Writing a file",
+  edit_file: "Editing a file",
+  ls: "Listing files",
+  glob: "Finding files",
+  grep: "Searching files",
+};
+
 /** Label naming what the assistant is doing while its message runs. */
 function useThinkingLabel() {
   return useAuiState((s) => {
@@ -361,7 +492,8 @@ function useThinkingLabel() {
     const pending = s.message.parts.find(
       (part) => part.type === "tool-call" && part.result === undefined,
     );
-    if (pending?.type === "tool-call") return `Running ${pending.toolName}`;
+    if (pending?.type === "tool-call")
+      return TOOL_STATUS_LABELS[pending.toolName] ?? `Running ${pending.toolName}`;
     return s.message.parts.length === 0 ? "Thinking" : undefined;
   });
 }
@@ -369,17 +501,16 @@ function useThinkingLabel() {
 function useElapsedLabel(active: boolean) {
   const [label, setLabel] = useState<string | undefined>(undefined);
   useEffect(() => {
-    if (!active) {
-      setLabel(undefined);
-      return;
-    }
+    if (!active) return;
     const start = Date.now();
     const id = setInterval(() => {
       setLabel(`${Math.round((Date.now() - start) / 1000)}s`);
     }, 1000);
     return () => clearInterval(id);
   }, [active]);
-  return label;
+  // Gate on `active` rather than clearing state in the effect — same
+  // behaviour without a synchronous setState inside the effect body.
+  return active ? label : undefined;
 }
 
 const AssistantThinking: FC = () => {
@@ -410,6 +541,12 @@ const AssistantMessage: FC = () => {
   // Keep the action bar inside the contained root's paint box, then cancel its reserved space in flow.
   const ACTION_BAR_HEIGHT = `min-h-7.5 ${ACTION_BAR_PT}`;
 
+  const typeGroupBy = groupPartByType({
+    reasoning: ["group-chainOfThought", "group-reasoning"],
+    "tool-call": ["group-chainOfThought", "group-tool"],
+    "standalone-tool-call": [],
+  });
+
   return (
     <MessagePrimitive.Root
       data-slot="aui_assistant-message-root"
@@ -422,16 +559,25 @@ const AssistantMessage: FC = () => {
       >
         <MessagePrimitive.GroupedParts
           indicator="never"
-          groupBy={groupPartByType({
-            reasoning: ["group-chainOfThought", "group-reasoning"],
-            "tool-call": ["group-chainOfThought", "group-tool"],
-            "standalone-tool-call": [],
-          })}
+          groupBy={(part): readonly (
+            | "group-computer"
+            | "group-chainOfThought"
+            | "group-reasoning"
+            | "group-tool"
+          )[] | null =>
+            // Consecutive desktop actions collapse into one live screen;
+            // everything else keeps the standard type grouping.
+            part.type === "tool-call" && part.toolName === "computer_use"
+              ? ["group-computer"]
+              : typeGroupBy(part)
+          }
         >
           {({ part, children }) => {
             switch (part.type) {
               case "group-chainOfThought":
                 return <div data-slot="aui_chain-of-thought">{children}</div>;
+              case "group-computer":
+                return <ComputerUseGroup group={part} />;
               case "group-tool":
                 if (ToolGroup) {
                   return <ToolGroup group={part}>{children}</ToolGroup>;
@@ -467,6 +613,7 @@ const AssistantMessage: FC = () => {
                 return <Reasoning {...part} />;
               case "tool-call":
                 if (part.toolUI) return part.toolUI;
+                if (part.toolName === "computer_use") return null;
                 if (part.toolName === "internet_search") {
                   return <InternetSearchCall part={part} />;
                 }

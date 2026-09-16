@@ -18,7 +18,7 @@ class StreamingAgent:
             "data": {"chunk": type("Chunk", (), {"content": "hello"})()},
         }
 
-    def get_state(self, config):
+    async def aget_state(self, config):
         return type("State", (), {"next": (), "tasks": ()})()
 
 

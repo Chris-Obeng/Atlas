@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 from collections.abc import AsyncIterable
 from typing import Annotated, Any
@@ -42,9 +43,12 @@ def _build_config(thread_id: str) -> dict:
     return {"configurable": {"thread_id": thread_id}}
 
 
-def _is_interrupted(agent: Any, config: dict) -> tuple[bool, str | None, dict | None]:
+async def _is_interrupted(agent: Any, config: dict) -> tuple[bool, str | None, dict | None]:
     try:
-        state = agent.get_state(config)
+        # Must be the async API: AsyncPostgresSaver's sync methods raise
+        # InvalidStateError when called on the event-loop thread, which used
+        # to be swallowed below and made every thread look non-interrupted.
+        state = await agent.aget_state(config)
     except Exception:
         return False, None, None
     if not state.next:
@@ -54,6 +58,23 @@ def _is_interrupted(agent: Any, config: dict) -> tuple[bool, str | None, dict | 
             value = getattr(interrupt, "value", {}) or {}
             return True, value.get("tool_name"), value.get("tool_input")
     return True, None, None
+
+
+def _unwrap_tool_output(output: Any) -> Any:
+    """Reduce a LangChain `ToolMessage` to the tool's own return value.
+
+    Tools invoked through a tool call emit `ToolMessage` objects on
+    `on_tool_end`; the SSE contract promises the raw result instead. JSON
+    content (e.g. Tavily's dict serialized into the message) is parsed back
+    so the client sees structured data, not an escaped string.
+    """
+    content = getattr(output, "content", output)
+    if isinstance(content, str):
+        try:
+            return json.loads(content)
+        except (ValueError, TypeError):
+            return content
+    return content
 
 
 async def _pause_sandbox_if_exists(thread_id: str) -> None:
@@ -122,7 +143,7 @@ async def _stream_agent(
                     "tool_end",
                     ToolEndData(
                         tool_name=event.get("name", "unknown"),
-                        tool_output=data.get("output"),
+                        tool_output=_unwrap_tool_output(data.get("output")),
                         run_id=event.get("run_id", ""),
                     ),
                 )
@@ -133,7 +154,7 @@ async def _stream_agent(
     finally:
         await _pause_sandbox_if_exists(thread_id)
 
-    is_interrupted, tool_name, tool_input = _is_interrupted(agent, config)
+    is_interrupted, tool_name, tool_input = await _is_interrupted(agent, config)
     if is_interrupted:
         yield _sse(
             "interrupt",
@@ -186,7 +207,7 @@ async def resume(
 ) -> AsyncIterable[ServerSentEvent]:
     """Resume an interrupted agent run."""
     config = _build_config(thread_id)
-    is_interrupted, _, _ = _is_interrupted(agent, config)
+    is_interrupted, _, _ = await _is_interrupted(agent, config)
     if not is_interrupted:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail="Thread is not interrupted."
@@ -221,14 +242,14 @@ def list_messages(
 
 
 @router.get("/{thread_id}/state")
-def get_thread_state(
+async def get_thread_state(
     thread_id: Annotated[str, Path()],
     _thread: ExistingThreadDep,
     agent: AgentDep,
 ) -> ThreadStateResponse:
     """Check if a thread is currently interrupted."""
     config = _build_config(thread_id)
-    is_interrupted, tool_name, tool_input = _is_interrupted(agent, config)
+    is_interrupted, tool_name, tool_input = await _is_interrupted(agent, config)
     return ThreadStateResponse(
         thread_id=thread_id,
         is_interrupted=is_interrupted,

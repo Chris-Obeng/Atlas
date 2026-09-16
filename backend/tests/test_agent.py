@@ -34,4 +34,6 @@ def test_create_agent_registers_computer_use(monkeypatch):
 
 
 def test_agent_context_carries_thread_id():
-    assert AgentContext(thread_id="thread-1").thread_id == "thread-1"
+    context = AgentContext(thread_id="thread-1", user_id="user-1")
+    assert context.thread_id == "thread-1"
+    assert context.user_id == "user-1"

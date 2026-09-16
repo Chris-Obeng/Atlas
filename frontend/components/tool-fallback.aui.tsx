@@ -258,6 +258,16 @@ const formatUnknownValue = (value: unknown, space?: number): string => {
   }
 };
 
+// Tool results can be arbitrarily large (page HTML, command output). A
+// collapsed <pre> is not the place for megabytes — cap what renders.
+const MAX_RESULT_CHARS = 3000;
+
+const formatResultPreview = (result: unknown): string => {
+  const text = formatUnknownValue(result, 2);
+  if (text.length <= MAX_RESULT_CHARS) return text;
+  return `${text.slice(0, MAX_RESULT_CHARS)}\n… [${text.length - MAX_RESULT_CHARS} more characters]`;
+};
+
 function ToolFallbackResult({
   result,
   className,
@@ -277,7 +287,7 @@ function ToolFallbackResult({
         Result:
       </p>
       <pre className="aui-tool-fallback-result-content bg-muted/50 text-foreground/90 mt-1 rounded-md p-2.5 text-xs whitespace-pre-wrap">
-        {formatUnknownValue(result, 2)}
+        {formatResultPreview(result)}
       </pre>
     </div>
   );

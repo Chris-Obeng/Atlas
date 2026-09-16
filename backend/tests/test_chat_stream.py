@@ -2,6 +2,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine, select
 
+import asyncio
+
 from app.api.dependencies import get_agent, get_existing_thread
 from app.api.v1 import chat as chat_module
 from app.core.database import get_session
@@ -17,7 +19,7 @@ class StreamingAgent:
             "data": {"chunk": type("Chunk", (), {"content": "hello"})()},
         }
 
-    def get_state(self, config):
+    async def aget_state(self, config):
         return type("State", (), {"next": (), "tasks": ()})()
 
 
@@ -29,8 +31,10 @@ def test_sse_keeps_structured_data_for_single_encoding():
 
 
 def test_state_reports_no_interrupt_without_hitl():
-    result = chat_module.get_thread_state(
-        "thread-1", StreamingAgent(), Thread(thread_id="thread-1")
+    result = asyncio.run(
+        chat_module.get_thread_state(
+            "thread-1", Thread(thread_id="thread-1"), StreamingAgent()
+        )
     )
 
     assert result.is_interrupted is False

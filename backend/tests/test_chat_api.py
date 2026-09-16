@@ -8,7 +8,7 @@ class FailingAgent:
         raise RuntimeError("agent failed")
         yield
 
-    def get_state(self, config):
+    async def aget_state(self, config):
         return type("State", (), {"next": (), "tasks": ()})()
 
 
@@ -28,6 +28,7 @@ def test_stream_pauses_sandbox_after_agent_error(monkeypatch):
                 {"messages": []},
                 chat_module._build_config("thread-1"),
                 "thread-1",
+                "user-1",
             )
         ]
 

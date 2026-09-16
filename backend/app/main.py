@@ -10,7 +10,7 @@ if os.name == "nt":
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
-from langgraph.store.postgres.aio import AsyncPostgresStore, PoolConfig
+from langgraph.store.postgres.aio import AsyncPostgresStore
 from psycopg import AsyncConnection
 from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
@@ -29,7 +29,12 @@ async def async_check_connection(conn: AsyncConnection) -> None:
 
 
 @asynccontextmanager
-async def checkpointer_context(conn_string: str):
+async def persistence_context(conn_string: str):
+    """One async pool shared by the checkpointer and the store.
+
+    Two separate pools would double the Postgres connections the process
+    holds open, which matters on limited plans.
+    """
     pool = AsyncConnectionPool(
         conn_string,
         min_size=1,
@@ -48,31 +53,12 @@ async def checkpointer_context(conn_string: str):
     await pool.open()
     try:
         checkpointer = AsyncPostgresSaver(conn=pool)
+        store = AsyncPostgresStore(conn=pool)
         await checkpointer.setup()
-        yield checkpointer
+        await store.setup()
+        yield checkpointer, store
     finally:
         await pool.close()
-
-
-@asynccontextmanager
-async def store_context(conn_string: str):
-    async with AsyncPostgresStore.from_conn_string(
-        conn_string,
-        pool_config=PoolConfig(
-            min_size=1,
-            max_size=10,
-            kwargs={
-                "autocommit": True,
-                "prepare_threshold": 0,
-                "row_factory": dict_row,
-            },
-            max_lifetime=1800,
-            max_idle=600,
-            reconnect_timeout=30,
-        ),
-    ) as store:
-        await store.setup()
-        yield store
 
 
 @asynccontextmanager
@@ -86,19 +72,16 @@ async def lifespan(app: FastAPI):
 
         conn_string = settings.postgres_dsn
 
-        async with checkpointer_context(conn_string) as checkpointer:
-            logger.info("AsyncPostgresSaver initialized")
+        async with persistence_context(conn_string) as (checkpointer, store):
+            logger.info("AsyncPostgresSaver and AsyncPostgresStore initialized")
 
-            async with store_context(conn_string) as store:
-                logger.info("AsyncPostgresStore initialized")
+            agent_module.agent = agent_module.create_agent(checkpointer, store)
+            logger.info("Agent initialized successfully")
 
-                agent_module.agent = agent_module.create_agent(checkpointer, store)
-                logger.info("Agent initialized successfully")
-
-                try:
-                    yield
-                finally:
-                    agent_module.agent = None
+            try:
+                yield
+            finally:
+                agent_module.agent = None
 
     except Exception as e:
         agent_module.agent = None
