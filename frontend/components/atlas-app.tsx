@@ -9,7 +9,7 @@ import { useAuth } from "@clerk/nextjs";
 import dynamic from "next/dynamic";
 import { useParams, useRouter } from "next/navigation";
 import { MonitorUp, PanelLeftClose, PanelLeftOpen, Sparkles } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { ThreadList } from "@/components/thread-list.aui";
 import {
@@ -33,6 +33,13 @@ const UserButton = dynamic(
 
 const POLL_ATTEMPTS = 20;
 const POLL_DELAY_MS = 750;
+
+/** Minimal structural view of the runtime's thread list for live remoteId reads. */
+type ThreadListLike = {
+  mainItem: {
+    getState(): { remoteId?: string | undefined };
+  };
+};
 
 export function AtlasApp({ children }: { children?: React.ReactNode }) {
   const { getToken } = useAuth();
@@ -108,13 +115,30 @@ export function AtlasApp({ children }: { children?: React.ReactNode }) {
     [desktopOpen, routeThreadId, stopPolling, streamUrl],
   );
 
+  // Live reader for the main thread's remoteId. The runtime passes
+  // `unstable_threadId` to the model adapter from a render-time snapshot
+  // that can lag one React render behind the store write on a thread's
+  // first send — reading the store directly always returns current data.
+  const threadsRef = useRef<ThreadListLike | undefined>(undefined);
+  const getLiveRemoteId = useCallback((): string | undefined => {
+    try {
+      return threadsRef.current?.mainItem.getState().remoteId ?? undefined;
+    } catch {
+      return undefined;
+    }
+  }, []);
+
   const modelAdapter = useMemo(
     () =>
-      createAtlasAdapter(getToken, {
-        onComputerUseStart,
-        onRunSettled,
-      }),
-    [getToken, onComputerUseStart, onRunSettled],
+      createAtlasAdapter(
+        getToken,
+        {
+          onComputerUseStart,
+          onRunSettled,
+        },
+        getLiveRemoteId,
+      ),
+    [getToken, onComputerUseStart, onRunSettled, getLiveRemoteId],
   );
   const threadListAdapter = useMemo(
     () => createThreadListAdapter(getToken),
@@ -139,6 +163,7 @@ export function AtlasApp({ children }: { children?: React.ReactNode }) {
     threadId: routeThreadId,
     onThreadIdChange: handleThreadIdChange,
   });
+  threadsRef.current = runtime.threads;
 
   useEffect(() => {
     return () => pollController?.abort();

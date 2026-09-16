@@ -33,8 +33,12 @@ services:
       - key: CLERK_PUBLISHABLE_KEY
         sync: false
       # Comma-separated origins for the deployed frontend, e.g.
-      # "https://atlas-frontend.onrender.com". Optional (defaults to localhost).
+      # "https://atlas.vercel.app". Without it, CORS preflights get 400.
       - key: CORS_ORIGINS
+        sync: false
+      # Same origins for Clerk token azp validation — without it, requests
+      # 401 even though CORS passes.
+      - key: CLERK_AUTHORIZED_PARTIES
         sync: false
 
   # Frontend — Next.js (Clerk + assistant-ui). Needs a Node server for SSR,

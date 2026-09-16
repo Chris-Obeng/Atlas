@@ -52,10 +52,26 @@ function extractSearchSources(output: unknown): SourceMessagePart[] {
 export function createAtlasAdapter(
   getToken: GetToken,
   callbacks: AtlasAdapterCallbacks = {},
+  getRemoteId?: () => string | undefined,
 ): ChatModelAdapter {
   return {
     async *run({ messages, abortSignal, unstable_threadId }) {
-      if (!unstable_threadId) throw new Error("Conversation is not ready.");
+      // `unstable_threadId` is a render-time snapshot of the thread's
+      // remoteId. On the first send of a fresh thread the remote row already
+      // exists (the runtime awaited initialize()) but the snapshot can lag
+      // one React render behind the store write — so re-read the live value
+      // from the thread list, and wait briefly only if it is still missing.
+      let threadId = unstable_threadId ?? getRemoteId?.();
+      for (
+        let waited = 0;
+        !threadId && waited < 5_000;
+        waited += 50
+      ) {
+        if (abortSignal.aborted) return;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        threadId = getRemoteId?.();
+      }
+      if (!threadId) throw new Error("Conversation is not ready.");
 
       const latestUser = [...messages].reverse().find((message) => message.role === "user");
       if (!latestUser) throw new Error("No user message found.");
@@ -72,7 +88,7 @@ export function createAtlasAdapter(
       try {
         const response = await sendMessage(
           getToken,
-          unstable_threadId,
+          threadId,
           messageText(latestUser),
           abortSignal,
         );
@@ -111,7 +127,7 @@ export function createAtlasAdapter(
             yield { content: [...parts] };
 
             if (toolName === "computer_use") {
-              callbacks.onComputerUseStart?.(unstable_threadId);
+              callbacks.onComputerUseStart?.(threadId);
             }
           } else if (item.event === "tool_end") {
             const toolCallId =
@@ -150,7 +166,7 @@ export function createAtlasAdapter(
 
         if (!parts.length) yield { content: [{ type: "text", text: "" }] };
       } finally {
-        callbacks.onRunSettled?.(unstable_threadId);
+        callbacks.onRunSettled?.(threadId);
       }
     },
   };
