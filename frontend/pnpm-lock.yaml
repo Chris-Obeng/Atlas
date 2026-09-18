@@ -20,6 +20,9 @@ importers:
       '@clerk/nextjs':
         specifier: 7.9.2
         version: 7.9.2(next@16.3.4(@babel/core@7.29.7)(@types/node@20.19.43)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+      '@deepgram/agents':
+        specifier: ^0.1.2
+        version: 0.1.2
       '@deepgram/sdk':
         specifier: ^5.10.1
         version: 5.10.1
@@ -350,8 +353,15 @@ packages:
       react-dom:
         optional: true
 
+  '@deepgram/agents@0.1.2':
+    resolution: {integrity: sha512-DLRJOGSe2c6THHLrHD67K0Kg6Le4+dqS04uRpwJBI+vGL2GjLCKX+OCyLMQskNTuDwRgRVfqleeZx4mgvtcPIw==}
+
   '@deepgram/sdk@5.10.1':
     resolution: {integrity: sha512-GV+rHKIbZG0TnkHGDCnpce9LBGLM8AI0Umr2AcHJzEhg7OiIn0lMPdc9NyrpXv4RZjfonjMlh2pEfS75Ii/Skg==}
+    engines: {node: '>=18.0.0'}
+
+  '@deepgram/sdk@5.9.0':
+    resolution: {integrity: sha512-MZge3ClQnUbFb+3cz93WI+aljPo8xPVOH5aI/oQGZNuN7JbNJBkmtXnv0Y/3ocFyqmAJltrF6U8t0gpdXzNXUw==}
     engines: {node: '>=18.0.0'}
 
   '@dotenvx/dotenvx@1.75.1':
@@ -2432,6 +2442,9 @@ packages:
   etag@1.8.1:
     resolution: {integrity: sha512-aIL5Fx7mawVa300al2BnEE4iNvo1qETxLrPI/o05L7z6go7fCw1J6EQmbK4FmJ2AS7kgVF/KEZWufBfdClMcPg==}
     engines: {node: '>= 0.6'}
+
+  eventemitter3@5.0.4:
+    resolution: {integrity: sha512-mlsTRyGaPBjPedk6Bvw+aqbsXDtoAyAzm5MO7JgU+yVRyMQ5O8bD4Kcci7BS85f93veegeCPkL8R4GLClnjLFw==}
 
   eventsource-parser@3.1.1:
     resolution: {integrity: sha512-EKN1vKAMcZ8MlYMpaNuxN6R9yakzH6uajHcHVTqWJzvu5pWw9DyhbP35HH8MVBQ+dZjAfDxk+A8NiR9KWaXiyQ==}
@@ -4590,7 +4603,22 @@ snapshots:
       react: 19.2.8
       react-dom: 19.2.8(react@19.2.8)
 
+  '@deepgram/agents@0.1.2':
+    dependencies:
+      '@deepgram/sdk': 5.9.0
+      eventemitter3: 5.0.4
+    transitivePeerDependencies:
+      - bufferutil
+      - utf-8-validate
+
   '@deepgram/sdk@5.10.1':
+    dependencies:
+      ws: 8.21.3
+    transitivePeerDependencies:
+      - bufferutil
+      - utf-8-validate
+
+  '@deepgram/sdk@5.9.0':
     dependencies:
       ws: 8.21.3
     transitivePeerDependencies:
@@ -6748,6 +6776,8 @@ snapshots:
   esutils@2.0.3: {}
 
   etag@1.8.1: {}
+
+  eventemitter3@5.0.4: {}
 
   eventsource-parser@3.1.1: {}
 

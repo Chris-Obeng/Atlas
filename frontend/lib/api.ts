@@ -122,6 +122,23 @@ export async function generateThreadTitle(
   return (await response.json()) as { thread_id: string; title: string };
 }
 
+export type VoiceSessionResponse = {
+  deepgram_token: string;
+  deepgram_expires_in: number;
+  think_url: string;
+  voice_token: string;
+  expires_in: number;
+};
+
+export async function fetchVoiceSession(getToken: GetToken, threadId: string) {
+  const response = await authorizedFetch("/v1/voice/session", getToken, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ thread_id: threadId }),
+  });
+  return (await response.json()) as VoiceSessionResponse;
+}
+
 export async function getSandboxStream(getToken: GetToken, threadId: string) {
   const response = await authorizedFetch(
     `/v1/threads/${threadId}/sandbox/stream_url`,

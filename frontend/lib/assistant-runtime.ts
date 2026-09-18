@@ -152,11 +152,14 @@ export function createAtlasAdapter(
               }
             }
             yield { content: [...parts] };
-          } else if (item.event === "done") {
-            if (sources.length) {
-              parts.push(...sources);
-              yield { content: [...parts] };
-            }
+          } else if (item.event === "done" || item.event === "interrupt") {
+            // Terminal event — flush the final content and finish the run
+            // immediately rather than waiting for the server to close the
+            // response body (server-side cleanup can outlive `done`).
+            if (sources.length) parts.push(...sources);
+            if (!parts.length) parts.push({ type: "text", text: "" });
+            yield { content: [...parts] };
+            return;
           } else if (item.event === "error") {
             throw new Error(
               typeof data.message === "string" ? data.message : "Agent run failed.",
@@ -164,7 +167,6 @@ export function createAtlasAdapter(
           }
         }
 
-        if (!parts.length) yield { content: [{ type: "text", text: "" }] };
       } finally {
         callbacks.onRunSettled?.(threadId);
       }

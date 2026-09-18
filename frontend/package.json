@@ -13,6 +13,7 @@
     "@assistant-ui/react-markdown": "^0.14.15",
     "@base-ui/react": "^1.8.0",
     "@clerk/nextjs": "7.9.2",
+    "@deepgram/agents": "^0.1.2",
     "@deepgram/sdk": "^5.10.1",
     "assistant-stream": "^0.3.43",
     "class-variance-authority": "^0.7.1",

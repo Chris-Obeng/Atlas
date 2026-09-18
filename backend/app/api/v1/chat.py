@@ -16,7 +16,6 @@ from app.core.database import SessionDep
 from app.deepagent.agent import AgentContext
 from app.deepagent.agenttools.computer_use import ComputerUseTool
 from app.deepagent.e2b import pause_sandbox
-from app.schemas.thread import ChatMessage, ChatMessagePublic
 from app.schemas.chat import (
     ChatRequest,
     DoneData,
@@ -28,6 +27,7 @@ from app.schemas.chat import (
     ToolEndData,
     ToolStartData,
 )
+from app.schemas.thread import ChatMessage, ChatMessagePublic
 
 router = APIRouter(prefix="/threads", tags=["chat"])
 
@@ -43,7 +43,9 @@ def _build_config(thread_id: str) -> dict:
     return {"configurable": {"thread_id": thread_id}}
 
 
-async def _is_interrupted(agent: Any, config: dict) -> tuple[bool, str | None, dict | None]:
+async def _is_interrupted(
+    agent: Any, config: dict
+) -> tuple[bool, str | None, dict | None]:
     try:
         # Must be the async API: AsyncPostgresSaver's sync methods raise
         # InvalidStateError when called on the event-loop thread, which used
@@ -77,6 +79,77 @@ def _unwrap_tool_output(output: Any) -> Any:
     return content
 
 
+_THINK_OPEN = "<think>"
+_THINK_CLOSE = "</think>"
+
+
+def _partial_tag_suffix_len(buffer: str, tag: str) -> int:
+    """Length of a fragment of `tag` sitting at the end of `buffer`."""
+    for size in range(len(tag) - 1, 0, -1):
+        if buffer.endswith(tag[:size]):
+            return size
+    return 0
+
+
+class _ThinkTagFilter:
+    """Strip inline `&lt;think&gt;...&lt;/think&gt;` reasoning from a token stream.
+
+    The gateway inlines a reasoning model's chain of thought into `content`
+    for *streaming* responses (non-streaming responses return it in a separate
+    `reasoning` field, leaving `content` clean). Those tags must never reach
+    the chat UI, and a tag can be split across chunks, so a trailing fragment
+    that might still be part of a tag is held back until the next token
+    resolves it.
+    """
+
+    def __init__(self) -> None:
+        self._buffer = ""
+        self._in_think = False
+
+    def feed(self, token: str) -> str:
+        """Add a token and return the text that is safe to emit now."""
+        self._buffer += token
+        emitted: list[str] = []
+
+        while self._buffer:
+            if self._in_think:
+                end = self._buffer.find(_THINK_CLOSE)
+                if end == -1:
+                    # Hold back only a tail that could be a partial closing tag.
+                    self._buffer = self._buffer[-(len(_THINK_CLOSE) - 1) :]
+                    break
+                self._buffer = self._buffer[end + len(_THINK_CLOSE) :]
+                self._in_think = False
+                continue
+
+            start = self._buffer.find(_THINK_OPEN)
+            if start != -1:
+                emitted.append(self._buffer[:start])
+                self._buffer = self._buffer[start + len(_THINK_OPEN) :]
+                self._in_think = True
+                continue
+
+            keep = _partial_tag_suffix_len(self._buffer, _THINK_OPEN)
+            if keep:
+                emitted.append(self._buffer[:-keep])
+                self._buffer = self._buffer[-keep:]
+            else:
+                emitted.append(self._buffer)
+                self._buffer = ""
+            break
+
+        return "".join(emitted)
+
+    def flush(self) -> str:
+        """Release held-back text once the stream ends.
+
+        An unterminated block is truncated reasoning, never real output, so it
+        is dropped rather than shown.
+        """
+        buffered, self._buffer = self._buffer, ""
+        return "" if self._in_think else buffered
+
+
 async def _pause_sandbox_if_exists(thread_id: str) -> None:
     """Pause the sandbox to save costs when agent execution ends."""
     try:
@@ -86,6 +159,92 @@ async def _pause_sandbox_if_exists(thread_id: str) -> None:
             logger.info("Paused sandbox for thread %s", thread_id)
     except Exception as e:
         logger.warning("Could not pause sandbox: %s", e)
+
+
+# Strong refs to detached cleanup tasks — asyncio only guarantees a task
+# runs to completion while something references it.
+_background_tasks: set[asyncio.Task] = set()
+
+
+def _schedule_background(coro: Any) -> None:
+    """Run cleanup detached so it never delays the SSE stream closing.
+
+    Pausing an E2B sandbox can take seconds; when it was awaited before the
+    `done` event, the client stayed in "running" for that whole time.
+    """
+    task = asyncio.create_task(coro)
+    _background_tasks.add(task)
+    task.add_done_callback(_background_tasks.discard)
+
+
+async def _iter_agent_events(
+    agent: Any,
+    input_data: Any,
+    config: dict,
+    thread_id: str,
+    user_id: str,
+) -> AsyncIterable[tuple[str, Any]]:
+    """Normalize `astream_events` v2 into simple tuples shared by the SSE chat
+    route and the voice think endpoint:
+
+    ("text", token) | ("tool_start", {name, input, run_id}) |
+    ("tool_end", {name, output, run_id})
+    """
+    think_filter = _ThinkTagFilter()
+
+    async for event in agent.astream_events(
+        input_data,
+        config=config,
+        context=AgentContext(thread_id=thread_id, user_id=user_id),
+        version="v2",
+    ):
+        kind = event.get("event", "")
+        data = event.get("data", {})
+
+        if kind == "on_chat_model_stream":
+            chunk = data.get("chunk")
+            token = ""
+            if chunk and hasattr(chunk, "content"):
+                content = chunk.content
+                if isinstance(content, str):
+                    token = content
+                elif isinstance(content, list):
+                    for block in content:
+                        if isinstance(block, dict) and block.get("type") == "text":
+                            token += block.get("text", "")
+                        elif isinstance(block, str):
+                            token += block
+            token = think_filter.feed(token)
+            if token:
+                yield "text", token
+
+        elif kind == "on_tool_start":
+            tool_input = data.get("input") or {}
+            yield (
+                "tool_start",
+                {
+                    "name": event.get("name", "unknown"),
+                    "input": tool_input
+                    if isinstance(tool_input, dict)
+                    else {"input": str(tool_input)},
+                    "run_id": event.get("run_id", ""),
+                },
+            )
+
+        elif kind == "on_tool_end":
+            yield (
+                "tool_end",
+                {
+                    "name": event.get("name", "unknown"),
+                    "output": _unwrap_tool_output(data.get("output")),
+                    "run_id": event.get("run_id", ""),
+                },
+            )
+
+    # Nothing may stay buffered once the model stream has ended.
+    tail = think_filter.flush()
+    if tail:
+        yield "text", tail
 
 
 async def _stream_agent(
@@ -99,52 +258,28 @@ async def _stream_agent(
     final_content = ""
 
     try:
-        async for event in agent.astream_events(
-            input_data,
-            config=config,
-            context=AgentContext(thread_id=thread_id, user_id=user_id),
-            version="v2",
+        async for kind, payload in _iter_agent_events(
+            agent, input_data, config, thread_id, user_id
         ):
-            kind = event.get("event", "")
-            data = event.get("data", {})
-
-            if kind == "on_chat_model_stream":
-                chunk = data.get("chunk")
-                token = ""
-                if chunk and hasattr(chunk, "content"):
-                    content = chunk.content
-                    if isinstance(content, str):
-                        token = content
-                    elif isinstance(content, list):
-                        for block in content:
-                            if isinstance(block, dict) and block.get("type") == "text":
-                                token += block.get("text", "")
-                            elif isinstance(block, str):
-                                token += block
-                if token:
-                    final_content += token
-                    yield _sse("text_delta", TextDeltaData(token=token))
-
-            elif kind == "on_tool_start":
-                tool_input = data.get("input") or {}
+            if kind == "text":
+                final_content += payload
+                yield _sse("text_delta", TextDeltaData(token=payload))
+            elif kind == "tool_start":
                 yield _sse(
                     "tool_start",
                     ToolStartData(
-                        tool_name=event.get("name", "unknown"),
-                        tool_input=tool_input
-                        if isinstance(tool_input, dict)
-                        else {"input": str(tool_input)},
-                        run_id=event.get("run_id", ""),
+                        tool_name=payload["name"],
+                        tool_input=payload["input"],
+                        run_id=payload["run_id"],
                     ),
                 )
-
-            elif kind == "on_tool_end":
+            elif kind == "tool_end":
                 yield _sse(
                     "tool_end",
                     ToolEndData(
-                        tool_name=event.get("name", "unknown"),
-                        tool_output=_unwrap_tool_output(data.get("output")),
-                        run_id=event.get("run_id", ""),
+                        tool_name=payload["name"],
+                        tool_output=payload["output"],
+                        run_id=payload["run_id"],
                     ),
                 )
 
@@ -152,7 +287,10 @@ async def _stream_agent(
         yield _sse("error", ErrorData(message=str(e)))
         return
     finally:
-        await _pause_sandbox_if_exists(thread_id)
+        # Detached: the pause must never delay `done`/`error` or hold the
+        # response body open after the last event (that was the visible lag
+        # before the run marked itself finished).
+        _schedule_background(_pause_sandbox_if_exists(thread_id))
 
     is_interrupted, tool_name, tool_input = await _is_interrupted(agent, config)
     if is_interrupted:
@@ -165,7 +303,9 @@ async def _stream_agent(
     else:
         if final_content and session is not None:
             session.add(
-                ChatMessage(thread_id=thread_id, role="assistant", content=final_content)
+                ChatMessage(
+                    thread_id=thread_id, role="assistant", content=final_content
+                )
             )
             session.commit()
         yield _sse("done", DoneData(content=final_content))

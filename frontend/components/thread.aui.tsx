@@ -35,6 +35,7 @@ import {
   ToolGroupTrigger,
 } from "@/components/tool-group.aui";
 import { TooltipIconButton } from "@/components/tooltip-icon-button";
+import { useIsMounted } from "@/hooks/use-is-mounted";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
@@ -54,10 +55,12 @@ import {
   type ImageMessagePartComponent,
   type ToolCallMessagePartComponent,
   useAuiState,
+  useVoiceControls,
 } from "@assistant-ui/react";
 import {
   ArrowDownIcon,
   ArrowUpIcon,
+  AudioLinesIcon,
   CheckIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -287,19 +290,48 @@ const Composer: FC<{ autoFocus: boolean }> = ({ autoFocus }) => {
   );
 };
 
+const ComposerVoiceButton: FC = () => {
+  const { connect } = useVoiceControls();
+  return (
+    <TooltipIconButton
+      tooltip="Voice mode"
+      side="bottom"
+      type="button"
+      variant="ghost"
+      size="icon"
+      className="aui-composer-voice text-muted-foreground hover:text-foreground size-7 rounded-full"
+      aria-label="Start voice mode"
+      onClick={() => connect()}
+    >
+      <AudioLinesIcon className="aui-composer-voice-icon size-4" />
+    </TooltipIconButton>
+  );
+};
+
 const ComposerAction: FC = () => {
+  // Voice and dictation capabilities come from the client-side runtime
+  // adapters, so they are false during SSR and true on the client's first
+  // render. Gating on mount keeps hydration identical.
+  const isMounted = useIsMounted();
   return (
     <div className="aui-composer-action-wrapper relative flex items-center justify-between">
       <ComposerAddAttachment />
       <div className="flex items-center gap-1.5">
-        <AuiIf condition={(s) => s.thread.capabilities.dictation}>
-          <AuiIf condition={(s) => s.composer.dictation == null}>
-            <ComposerPrimitive.Dictate render={<TooltipIconButton tooltip="Voice input" side="bottom" type="button" variant="ghost" size="icon" className="aui-composer-dictate text-muted-foreground hover:text-foreground size-7 rounded-full" aria-label="Start voice input" />}><MicIcon className="aui-composer-dictate-icon size-4" /></ComposerPrimitive.Dictate>
-          </AuiIf>
-          <AuiIf condition={(s) => s.composer.dictation != null}>
-            <ComposerPrimitive.StopDictation render={<TooltipIconButton tooltip="Stop dictation" side="bottom" type="button" variant="ghost" size="icon" className="aui-composer-stop-dictation text-destructive size-7 rounded-full" aria-label="Stop voice input" />}><SquareIcon className="aui-composer-stop-dictation-icon size-3.5 animate-pulse fill-current" /></ComposerPrimitive.StopDictation>
-          </AuiIf>
-        </AuiIf>
+        {isMounted ? (
+          <>
+            <AuiIf condition={(s) => s.thread.capabilities.voice}>
+              <ComposerVoiceButton />
+            </AuiIf>
+            <AuiIf condition={(s) => s.thread.capabilities.dictation}>
+              <AuiIf condition={(s) => s.composer.dictation == null}>
+                <ComposerPrimitive.Dictate render={<TooltipIconButton tooltip="Voice input" side="bottom" type="button" variant="ghost" size="icon" className="aui-composer-dictate text-muted-foreground hover:text-foreground size-7 rounded-full" aria-label="Start voice input" />}><MicIcon className="aui-composer-dictate-icon size-4" /></ComposerPrimitive.Dictate>
+              </AuiIf>
+              <AuiIf condition={(s) => s.composer.dictation != null}>
+                <ComposerPrimitive.StopDictation render={<TooltipIconButton tooltip="Stop dictation" side="bottom" type="button" variant="ghost" size="icon" className="aui-composer-stop-dictation text-destructive size-7 rounded-full" aria-label="Stop voice input" />}><SquareIcon className="aui-composer-stop-dictation-icon size-3.5 animate-pulse fill-current" /></ComposerPrimitive.StopDictation>
+              </AuiIf>
+            </AuiIf>
+          </>
+        ) : null}
         <AuiIf condition={(s) => !s.thread.isRunning}>
           <ComposerPrimitive.Send render={<TooltipIconButton tooltip="Send message" side="bottom" type="button" variant="default" size="icon" className="aui-composer-send size-7 rounded-full" aria-label="Send message" />}><ArrowUpIcon className="aui-composer-send-icon size-4" /></ComposerPrimitive.Send>
         </AuiIf>

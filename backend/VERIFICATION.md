@@ -37,14 +37,40 @@ Copy `backend/.env.example` to `backend/.env`, then set:
 
 ```env
 DATABASE_URL=postgresql://postgres:postgres@localhost:5432/atlas
-GOOGLE_API_KEY=your_google_key
-MODEL_NAME=your_gemini_model
+# Gateway key for MODEL_BASE_URL. Never name it OPENAI_API_KEY: a real OpenAI
+# key exported in the environment outranks `.env` and the gateway rejects
+# every call with 401 "Invalid token".
+MODEL_API_KEY=your_gateway_key
+# Must be a model the gateway serves (GET {MODEL_BASE_URL}/models).
+MODEL_NAME=glm-5.3-flash
+MODEL_BASE_URL=https://seekai.cc/v1
 TAVILY_API_KEY=your_tavily_key
 E2B_API_KEY=your_e2b_key
 CORS_ORIGINS=http://localhost:3000
 ```
 
 `DATABASE_URL` may also use `postgresql+psycopg://`; settings normalize it for SQLAlchemy and LangGraph consumers.
+
+## Voice (Deepgram) key check
+
+The browser voice SDK authenticates its own WebSocket with a short-lived
+Deepgram JWT that `POST /v1/voice/session` mints through
+`POST https://api.deepgram.com/v1/auth/grant`. That grant requires an API key
+with **Member or higher** authorization; a scope-restricted key returns
+`403 {"err_code":"FORBIDDEN","err_msg":"Insufficient permissions."}` and voice
+will fail with a 502 even though the key can still open the agent WebSocket.
+
+Verify the configured key in one step (prints the HTTP status only):
+
+```bash
+curl -s -o /dev/null -w "%{http_code}\n" -X POST https://api.deepgram.com/v1/auth/grant \
+  -H "Authorization: Token $DEEPGRAM_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"ttl_seconds":300}'
+```
+
+Expected: `200`. A `403` means the key needs to be replaced with one that has
+the Member role (or the token grant scope).
 
 ## Live Integration Checks
 
@@ -76,4 +102,4 @@ curl.exe http://127.0.0.1:8000/openapi.json
 - Tools run autonomously. No HITL tool approval is configured.
 - `/resume` and `/state` remain for API compatibility but normal tool calls do not interrupt.
 - Never log or share E2B stream URLs; authenticated URL contains access credentials.
-- Live PostgreSQL, Gemini, Tavily, and E2B success must not be claimed until these checks run with valid credentials.
+- Live PostgreSQL, chat-gateway, Deepgram, Tavily, and E2B success must not be claimed until these checks run with valid credentials.

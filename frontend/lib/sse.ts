@@ -52,6 +52,9 @@ export async function* parseSse(
       }
     }
   } finally {
+    // The run can end before the server closes the body — cancel so the
+    // connection doesn't linger until GC.
+    reader.cancel().catch(() => {});
     reader.releaseLock();
   }
 }

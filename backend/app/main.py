@@ -76,15 +76,23 @@ async def lifespan(app: FastAPI):
             logger.info("AsyncPostgresSaver and AsyncPostgresStore initialized")
 
             agent_module.agent = agent_module.create_agent(checkpointer, store)
+            agent_module.voice_agent = agent_module.create_agent(
+                checkpointer,
+                store,
+                system_prompt=agent_module.SYSTEM_PROMPT
+                + agent_module.VOICE_PROMPT_SUFFIX,
+            )
             logger.info("Agent initialized successfully")
 
             try:
                 yield
             finally:
                 agent_module.agent = None
+                agent_module.voice_agent = None
 
     except Exception as e:
         agent_module.agent = None
+        agent_module.voice_agent = None
         logger.error("Failed to initialize agent: %s", e)
         raise
     

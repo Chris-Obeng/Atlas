@@ -10,9 +10,12 @@ from app.deepagent.agenttools.computer_use import ComputerUseInput, ComputerUseT
 from app.deepagent.agenttools.fetch_url import fetch_url
 from app.deepagent.agenttools.web_search import internet_search
 from app.deepagent.utils.model import model
-from app.deepagent.utils.prompts import SYSTEM_PROMPT
+from app.deepagent.utils.prompts import SYSTEM_PROMPT, VOICE_PROMPT_SUFFIX
 
 agent: Any = None
+# Speech-to-speech variant used by /v1/voice/think. Shares the same
+# checkpointer/store, so voice turns and text turns live in one history.
+voice_agent: Any = None
 
 
 @dataclass(frozen=True)
@@ -37,7 +40,9 @@ async def computer_use(
     )
 
 
-def create_agent(checkpointer: Any, store: Any) -> Any:
+def create_agent(
+    checkpointer: Any, store: Any, system_prompt: str = SYSTEM_PROMPT
+) -> Any:
     """Build the Deep Agent with Postgres-backed checkpointer and store."""
     # /memories/ is routed to the persistent store, namespaced per user so
     # memories survive across conversations and stay private to their owner.
@@ -56,7 +61,7 @@ def create_agent(checkpointer: Any, store: Any) -> Any:
         model=model,
         tools=[internet_search, fetch_url, computer_use],
         backend=backend,
-        system_prompt=SYSTEM_PROMPT,
+        system_prompt=system_prompt,
         context_schema=AgentContext,
         checkpointer=checkpointer,
         store=store,

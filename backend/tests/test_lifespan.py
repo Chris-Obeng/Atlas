@@ -31,7 +31,7 @@ def test_lifespan_uses_async_persistence_and_resets_agent(monkeypatch):
     compiled_agent = object()
     received = []
 
-    def fake_create_agent(checkpointer, graph_store):
+    def fake_create_agent(checkpointer, graph_store, system_prompt=""):
         received.append((checkpointer, graph_store))
         return compiled_agent
 
@@ -40,9 +40,11 @@ def test_lifespan_uses_async_persistence_and_resets_agent(monkeypatch):
     async def run():
         async with main.lifespan(main.app):
             assert calls == [main.settings.postgres_dsn]
-            assert received == [(saver, store)]
+            assert received == [(saver, store), (saver, store)]
             assert agent_module.agent is compiled_agent
+            assert agent_module.voice_agent is compiled_agent
         assert agent_module.agent is None
+        assert agent_module.voice_agent is None
 
     asyncio.run(run())
 

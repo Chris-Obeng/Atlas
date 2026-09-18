@@ -40,4 +40,4 @@ Tests cover configuration, Deep Agents construction, async lifespan resources, E
 
 ## Not Live-Verified
 
-Automated tests use isolated fakes and test credentials. They do not prove live connectivity to PostgreSQL, Gemini, Tavily, or E2B. Run live checks with valid credentials and services before deployment. No production-readiness claim is made from mocked tests alone.
+Automated tests use isolated fakes and test credentials. They do not prove live connectivity to PostgreSQL, the chat gateway (seekai.cc), Deepgram, Tavily, or E2B. Run live checks with valid credentials and services before deployment. No production-readiness claim is made from mocked tests alone.

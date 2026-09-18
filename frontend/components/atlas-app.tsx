@@ -4,6 +4,7 @@ import {
   AssistantRuntimeProvider,
   AuiConfig,
   Suggestions,
+  useAuiState,
   useLocalRuntime,
   useRemoteThreadListRuntime,
   WebSpeechDictationAdapter,
@@ -11,19 +12,29 @@ import {
 import { useAuth } from "@clerk/nextjs";
 import dynamic from "next/dynamic";
 import { useParams, useRouter } from "next/navigation";
-import { ExternalLinkIcon, Loader2Icon, MonitorUp, PanelLeftClose, PanelLeftOpen, RefreshCwIcon, Sparkles } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ExternalLinkIcon, Loader2Icon, MonitorUp, PanelLeft, RefreshCwIcon, Sparkles } from "lucide-react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type FC,
+} from "react";
 
 import { ThreadList } from "@/components/thread-list.aui";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
 import { createAtlasAdapter } from "@/lib/assistant-runtime";
 import { getSandboxStream } from "@/lib/api";
+import { DeepgramVoiceAdapter } from "@/lib/deepgram-voice-adapter";
+import { VoiceModeOverlay } from "@/components/voice-mode-overlay";
 import { createThreadListAdapter } from "@/lib/thread-list-adapter";
 import { cn } from "@/lib/utils";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -36,6 +47,12 @@ const UserButton = dynamic(
   { ssr: false },
 );
 
+const subscribeDesktopMedia = (onChange: () => void) => {
+  const query = window.matchMedia("(min-width: 768px)");
+  query.addEventListener("change", onChange);
+  return () => query.removeEventListener("change", onChange);
+};
+
 const POLL_ATTEMPTS = 40;
 const POLL_DELAY_MS = 750;
 
@@ -46,6 +63,7 @@ export const OPEN_DESKTOP_EVENT = "atlas:open-desktop";
 type ThreadListLike = {
   mainItem: {
     getState(): { remoteId?: string | undefined };
+    initialize(): Promise<{ remoteId: string }>;
   };
 };
 
@@ -80,7 +98,15 @@ export function AtlasApp({ children }: { children?: React.ReactNode }) {
   const routeThreadId =
     typeof params.threadId === "string" ? params.threadId : undefined;
   const router = useRouter();
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarToggled, setSidebarToggled] = useState<boolean | null>(null);
+  const isDesktopViewport = useSyncExternalStore(
+    subscribeDesktopMedia,
+    () => window.matchMedia("(min-width: 768px)").matches,
+    () => true,
+  );
+  // Sidebar starts open on desktop, closed on mobile where it overlays.
+  const sidebarOpen = sidebarToggled ?? isDesktopViewport;
+  const setSidebarOpen = setSidebarToggled;
   const [sandboxAvailable, setSandboxAvailable] = useState(false);
   const [desktopOpen, setDesktopOpen] = useState(false);
   const [desktopLoading, setDesktopLoading] = useState(false);
@@ -171,10 +197,45 @@ export function AtlasApp({ children }: { children?: React.ReactNode }) {
     }
   }, []);
 
+  const handleThreadIdChange = useCallback(
+    (threadId: string | undefined) => {
+      stopPolling();
+      setSandboxAvailable(false);
+      setDesktopOpen(false);
+      setStreamUrl(undefined);
+      router.push(threadId ? `/chat/${threadId}` : "/");
+    },
+    [stopPolling, router],
+  );
+
   /* eslint-disable react-hooks/refs -- the callbacks and the live remoteId
-     reader are only ever invoked inside the adapter's async run() — never
-     during render. The ref exists solely because the remoteId store write
-     can lag one React render behind on a thread's first send. */
+     reader are only ever invoked inside adapter callbacks and async work —
+     never during render. The ref exists solely because the remoteId store
+     write can lag one React render behind on a thread's first send. */
+  /**
+   * The thread a voice call belongs to — the live remoteId, or a freshly
+   * initialized remote thread when the call starts on a blank chat.
+   */
+  const resolveThread = useCallback(async (): Promise<string> => {
+    const existing = getLiveRemoteId();
+    if (existing) return existing;
+    const threads = threadsRef.current;
+    if (!threads) throw new Error("Conversation is not ready.");
+    const { remoteId } = await threads.mainItem.initialize();
+    handleThreadIdChange(remoteId);
+    return remoteId;
+  }, [getLiveRemoteId, handleThreadIdChange]);
+
+  const voiceAdapter = useMemo(
+    () =>
+      new DeepgramVoiceAdapter({
+        getToken,
+        resolveThread,
+        onError: (message) => setError(message),
+      }),
+    [getToken, resolveThread],
+  );
+
   const modelAdapter = useMemo(
     () =>
       createAtlasAdapter(
@@ -195,20 +256,9 @@ export function AtlasApp({ children }: { children?: React.ReactNode }) {
   const dictationAdapter = useMemo(() => new WebSpeechDictationAdapter(), []);
   function useRuntime() {
     return useLocalRuntime(modelAdapter, {
-      adapters: { dictation: dictationAdapter },
+      adapters: { dictation: dictationAdapter, voice: voiceAdapter },
     });
   }
-  const handleThreadIdChange = useCallback(
-    (threadId: string | undefined) => {
-      stopPolling();
-      setSandboxAvailable(false);
-      setDesktopOpen(false);
-      setStreamUrl(undefined);
-      router.push(threadId ? `/chat/${threadId}` : "/");
-    },
-    [stopPolling, router],
-  );
-
   const runtime = useRemoteThreadListRuntime({
     adapter: threadListAdapter,
     runtimeHook: useRuntime,
@@ -219,6 +269,12 @@ export function AtlasApp({ children }: { children?: React.ReactNode }) {
   useEffect(() => {
     threadsRef.current = runtime.threads;
   });
+
+  // A voice call belongs to one thread — ending it on navigation avoids an
+  // invisible live mic while another conversation is on screen.
+  useEffect(() => {
+    voiceAdapter.disconnectIfNot(routeThreadId);
+  }, [routeThreadId, voiceAdapter]);
 
   // Abort any in-flight desktop discovery on thread change and on unmount.
   useEffect(() => {
@@ -284,7 +340,7 @@ export function AtlasApp({ children }: { children?: React.ReactNode }) {
             !sidebarOpen && "-translate-x-full md:hidden",
           )}
         >
-          <div className="flex h-16 items-center gap-2 px-4">
+          <div className="flex h-12 items-center gap-2 px-4">
             <div className="flex size-9 items-center justify-center rounded-xl bg-primary text-primary-foreground">
               <Sparkles className="size-4" />
             </div>
@@ -294,7 +350,7 @@ export function AtlasApp({ children }: { children?: React.ReactNode }) {
               className="ml-auto rounded-lg p-2 hover:bg-sidebar-accent"
               aria-label="Close sidebar"
             >
-              <PanelLeftClose className="size-4" />
+              <PanelLeft className="size-4" />
             </button>
           </div>
           <nav className="flex-1 overflow-y-auto px-3" aria-label="Conversations">
@@ -318,17 +374,17 @@ export function AtlasApp({ children }: { children?: React.ReactNode }) {
         )}
 
         <section className="flex min-w-0 flex-1 flex-col">
-          <header className="flex h-16 shrink-0 items-center border-b px-4">
+          <header className="border-border/50 flex h-12 shrink-0 items-center gap-2 border-b px-4">
             {!sidebarOpen && (
               <button
                 onClick={() => setSidebarOpen(true)}
                 className="mr-2 rounded-lg p-2 hover:bg-muted"
                 aria-label="Open sidebar"
               >
-                <PanelLeftOpen className="size-4" />
+                <PanelLeft className="size-4" />
               </button>
             )}
-            <h1 className="truncate text-sm font-medium">Atlas</h1>
+            <ActiveThreadTitle />
             {sandboxAvailable && (
               <button
                 onClick={() => void openDesktop()}
@@ -355,21 +411,26 @@ export function AtlasApp({ children }: { children?: React.ReactNode }) {
           <div className="min-h-0 flex-1">{children}</div>
         </section>
 
-        <Dialog
+        <VoiceModeOverlay />
+
+        <Sheet
           open={desktopOpen}
           onOpenChange={(open) => {
             setDesktopOpen(open);
             if (!open) setStreamUrl(undefined);
           }}
         >
-          <DialogContent className="flex h-[85dvh] w-[94vw] max-w-none flex-col sm:max-w-6xl">
-            <div className="flex items-start justify-between gap-4">
-              <DialogHeader>
-                <DialogTitle>Atlas desktop</DialogTitle>
-                <DialogDescription>
+          <SheetContent
+            side="right"
+            className="flex w-full flex-col gap-0 p-0 sm:max-w-xl lg:max-w-3xl"
+          >
+            <SheetHeader className="border-border/60 flex-row items-center justify-between gap-4 border-b px-4 py-3">
+              <div className="min-w-0">
+                <SheetTitle>Atlas desktop</SheetTitle>
+                <SheetDescription className="truncate">
                   Live view of the desktop Atlas is driving for this conversation.
-                </DialogDescription>
-              </DialogHeader>
+                </SheetDescription>
+              </div>
               <div className="flex shrink-0 items-center gap-1 pe-8">
                 <TooltipIconButton
                   tooltip="Reload stream"
@@ -394,22 +455,35 @@ export function AtlasApp({ children }: { children?: React.ReactNode }) {
                   <ExternalLinkIcon className="size-4" />
                 </TooltipIconButton>
               </div>
-            </div>
+            </SheetHeader>
             {streamUrl ? (
               <iframe
                 src={streamUrl}
                 title="Atlas E2B desktop"
-                className="min-h-0 w-full flex-1 rounded-lg border bg-black"
+                className="min-h-0 w-full flex-1 bg-black"
                 allow="clipboard-read; clipboard-write"
               />
             ) : (
-              <div className="flex min-h-0 flex-1 items-center justify-center rounded-lg border bg-muted/40">
+              <div className="flex min-h-0 flex-1 items-center justify-center bg-muted/40">
                 <Loader2Icon className="text-muted-foreground size-6 animate-spin" />
               </div>
             )}
-          </DialogContent>
-        </Dialog>
+          </SheetContent>
+        </Sheet>
       </main>
     </AssistantRuntimeProvider>
   );
 }
+
+/** Current conversation title in the header — falls back to the app name. */
+const ActiveThreadTitle: FC = () => {
+  const title = useAuiState((s) =>
+    s.threads.threadItems.find((item) => item.id === s.threads.mainThreadId)
+      ?.title,
+  );
+  return (
+    <h1 className="text-muted-foreground truncate text-sm font-medium">
+      {title && title !== "New conversation" ? title : "Atlas"}
+    </h1>
+  );
+};

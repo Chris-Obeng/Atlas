@@ -16,17 +16,32 @@ services:
       # Render's native Python (3.14.x default) already satisfies
       # requires-python >=3.13 — no version pin needed.
       - key: MODEL_NAME
-        value: "qwen/qwen3.8-27b"
+        value: "glm-5.3-flash"
+      - key: MODEL_BASE_URL
+        value: "https://seekai.cc/v1"
 
       # Secrets — `sync: false` marks them "fill in the Dashboard" so no
       # credentials live in git.
       - key: DATABASE_URL
         sync: false
-      - key: GROQ_API_KEY
+      # Gateway key for MODEL_BASE_URL (OpenAI-compatible seekai.cc).
+      # Named MODEL_API_KEY on purpose: an OPENAI_API_KEY in the environment
+      # takes precedence over the app's .env and breaks gateway auth.
+      - key: MODEL_API_KEY
         sync: false
       - key: TAVILY_API_KEY
         sync: false
       - key: E2B_API_KEY
+        sync: false
+      # Deepgram speech-to-speech voice mode (browser -> agent.deepgram.com).
+      - key: DEEPGRAM_API_KEY
+        sync: false
+      # Public URL of THIS service — Deepgram calls /v1/voice/think here.
+      # e.g. https://atlas-backend.onrender.com
+      - key: PUBLIC_API_URL
+        sync: false
+      # HMAC key for voice session tokens (falls back to INTERNAL_API_SECRET).
+      - key: VOICE_TOKEN_SECRET
         sync: false
       - key: CLERK_SECRET_KEY
         sync: false

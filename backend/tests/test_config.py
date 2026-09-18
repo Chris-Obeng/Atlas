@@ -4,7 +4,7 @@ from app.core.config import Settings
 def make_settings(**overrides):
     values = {
         "database_url": "postgresql://user:pass@localhost:5432/atlas",
-        "google_api_key": "g",
+        "model_api_key": "g",
         "model_name": "m",
         "tavily_api_key": "t",
         "e2b_api_key": "e",
