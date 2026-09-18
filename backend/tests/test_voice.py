@@ -130,6 +130,31 @@ def test_session_mints_tokens(voice_secret, session, monkeypatch):
     )
 
 
+def test_session_rejects_non_public_think_url(voice_secret, session, monkeypatch):
+    """Deepgram rejects http think endpoints at Settings time — fail at mint.
+
+    Without this the client hangs on "connecting" forever: Deepgram closes the
+    socket with INVALID_SETTINGS and SettingsApplied never arrives.
+    """
+    session.add(Thread(thread_id="thread-1", user_id="user-a"))
+    session.commit()
+    app.dependency_overrides[get_session] = lambda: session
+    app.dependency_overrides[get_current_user_id] = lambda: "user-a"
+    monkeypatch.setattr(voice_module.settings, "deepgram_api_key", "dg-key")
+    monkeypatch.setattr(
+        voice_module.settings, "public_api_url", "http://localhost:8000"
+    )
+    try:
+        response = TestClient(app).post(
+            "/v1/voice/session", json={"thread_id": "thread-1"}
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 503
+    assert "https" in response.json()["detail"]
+
+
 def test_session_reports_key_that_cannot_mint_tokens(voice_secret, session, monkeypatch):
     """A key without token-grant permission must fail with a fixable message."""
     session.add(Thread(thread_id="thread-1", user_id="user-a"))
@@ -137,6 +162,9 @@ def test_session_reports_key_that_cannot_mint_tokens(voice_secret, session, monk
     app.dependency_overrides[get_session] = lambda: session
     app.dependency_overrides[get_current_user_id] = lambda: "user-a"
     monkeypatch.setattr(voice_module.settings, "deepgram_api_key", "dg-key")
+    monkeypatch.setattr(
+        voice_module.settings, "public_api_url", "https://api.example.com"
+    )
 
     class FakeResponse:
         status_code = 403
@@ -173,6 +201,9 @@ def test_session_rejects_foreign_thread(voice_secret, session, monkeypatch):
     app.dependency_overrides[get_session] = lambda: session
     app.dependency_overrides[get_current_user_id] = lambda: "user-a"
     monkeypatch.setattr(voice_module.settings, "deepgram_api_key", "dg-key")
+    monkeypatch.setattr(
+        voice_module.settings, "public_api_url", "https://api.example.com"
+    )
     try:
         response = TestClient(app).post(
             "/v1/voice/session", json={"thread_id": "theirs"}

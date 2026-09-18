@@ -37,8 +37,6 @@ class Settings(BaseSettings):
     model_base_url: str = "https://seekai.cc/v1"
     tavily_api_key: str
     e2b_api_key: str
-    groq_api_key: str = ""
-    openrouter_api_key: str = ""
     clerk_secret_key: str = ""
     clerk_jwt_key: str = ""
     clerk_authorized_parties: CommaSeparatedStrings = ["http://localhost:3000"]

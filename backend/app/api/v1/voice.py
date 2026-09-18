@@ -160,6 +160,25 @@ async def _grant_deepgram_token() -> tuple[str, int]:
     )
 
 
+def _validate_public_think_url() -> None:
+    """Deepgram calls think_url from its servers; it must be public https.
+
+    Deepgram validates the think endpoint when applying the agent Settings:
+    a non-https URL is rejected with "Endpoints must use https or wss", and a
+    hostname that does not resolve gets "Failed to resolve endpoint". Either
+    way the call never reaches SettingsApplied, which looks like the client
+    being stuck on "connecting" forever. Fail here instead, with the fix.
+    """
+    if not settings.public_api_url.startswith("https://"):
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "Voice needs a public https URL for Deepgram's think callback. "
+            f"PUBLIC_API_URL is '{settings.public_api_url}'. Set it to your "
+            "deployed backend URL, or expose localhost through an https "
+            "tunnel (cloudflared/ngrok) during development.",
+        )
+
+
 @router.post("/session", response_model=VoiceSessionResponse)
 async def create_voice_session(
     body: VoiceSessionRequest,
@@ -177,6 +196,7 @@ async def create_voice_session(
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE, "Voice is not configured."
         )
+    _validate_public_think_url()
 
     thread = session.get(Thread, body.thread_id)
     if thread is None or thread.user_id != user_id:
